@@ -60,14 +60,14 @@ jobs:
       - name: Generate Prisma client
         run: npm run db:generate
 
+      - name: Build all workspaces
+        run: npm run build
+
       - name: Run database migrations
         run: npm run db:migrate:deploy --workspace=@krikbuzz/api
 
       - name: Seed database
         run: npm run db:seed
-
-      - name: Build all workspaces
-        run: npm run build
 
       - name: Lint
         run: npm run lint
