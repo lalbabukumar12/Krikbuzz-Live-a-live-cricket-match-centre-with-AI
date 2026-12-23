@@ -1,0 +1,130 @@
+import type { MatchDto } from '@krikbuzz/shared';
+import { ArrowRight, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { apiClient } from '../lib/api';
+
+export function MatchesPage() {
+  const [matches, setMatches] = useState<MatchDto[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadMatches = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const res = await apiClient.getMatches();
+      setMatches(res.matches);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load matches');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadMatches();
+  }, [loadMatches]);
+
+  return (
+    <main className="mx-auto max-w-6xl px-4 py-6">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-white">
+            Live Match Centre
+          </h1>
+          <p className="mt-1 text-sm text-slate-400">
+            Follow ball-by-ball action, predictions, and fan chat in real time.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            void loadMatches();
+          }}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+        >
+          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      {isLoading ? (
+        <div className="grid gap-4 md:grid-cols-2" aria-busy="true" aria-label="Loading matches">
+          {[1, 2].map((item) => (
+            <div
+              key={item}
+              className="h-40 animate-pulse rounded-xl border border-slate-800 bg-[#0d1713] p-5"
+            >
+              <div className="h-4 w-32 rounded bg-slate-800" />
+              <div className="mt-4 h-7 w-48 rounded bg-slate-800" />
+              <div className="mt-4 h-4 w-40 rounded bg-slate-800" />
+            </div>
+          ))}
+        </div>
+      ) : error ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-6 text-center"
+        >
+          <p className="text-sm font-medium text-rose-200">{error}</p>
+          <button
+            type="button"
+            onClick={() => {
+              void loadMatches();
+            }}
+            className="mt-4 rounded-lg bg-rose-500 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+          >
+            Retry
+          </button>
+        </div>
+      ) : matches.length === 0 ? (
+        <div className="rounded-xl border border-slate-800 bg-[#0d1713] p-8 text-center">
+          <p className="text-sm font-medium text-slate-300">No matches available right now.</p>
+        </div>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {matches.map((match) => (
+            <Link
+              key={match.id}
+              to={`/matches/${match.id}`}
+              className="group block rounded-xl border border-emerald-900/60 bg-[#0d1713] p-5 transition-colors hover:border-emerald-500/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+                  {match.format} · {match.status}
+                </span>
+                <span className="text-xs text-slate-400 tabular-nums">
+                  Seq #{String(match.scoreboard.lastSeq)}
+                </span>
+              </div>
+
+              <h2 className="mt-3 text-lg font-semibold text-white group-hover:text-emerald-300">
+                {match.title}
+              </h2>
+
+              <div className="mt-3 flex items-baseline justify-between gap-3">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-sm font-bold text-emerald-400">
+                    {match.scoreboard.battingTeamShort}
+                  </span>
+                  <span className="text-2xl font-bold text-white tabular-nums">
+                    {String(match.scoreboard.runs)}/{String(match.scoreboard.wickets)}
+                  </span>
+                  <span className="text-xs text-slate-400 tabular-nums">
+                    ({match.scoreboard.overs} ov)
+                  </span>
+                </div>
+
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400">
+                  <span>Open Match</span>
+                  <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                </span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      )}
+    </main>
+  );
+}

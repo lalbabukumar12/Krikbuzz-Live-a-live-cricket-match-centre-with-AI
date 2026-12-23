@@ -11,9 +11,11 @@
   },
   "dependencies": {
     "@krikbuzz/shared": "*",
+    "lucide-react": "^1.96.0",
     "motion": "^12.4.10",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "react-router-dom": "^7.18.8"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.14",

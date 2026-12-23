@@ -1,21 +1,25 @@
-import type { HealthResponse } from '@krikbuzz/shared';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { Navbar } from './components/Navbar';
+import { AuthProvider } from './context/AuthContext';
+import { LoginPage, SignupPage } from './pages/AuthPages';
+import { MatchDetailPage } from './pages/MatchDetailPage';
+import { MatchesPage } from './pages/MatchesPage';
 
 export function App() {
-  const placeholderHealth: HealthResponse = { status: 'ok' };
-
   return (
-    <main className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center px-4 py-12">
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-6">
-        <p className="text-sm font-medium text-emerald-400">
-          Krikbuzz Live · Foundation
-        </p>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-white">
-          Match Centre
-        </h1>
-        <p className="mt-2 text-sm text-slate-400">
-          Step 1 foundation is ready (API health contract: {placeholderHealth.status}).
-        </p>
-      </div>
-    </main>
+    <AuthProvider>
+      <BrowserRouter>
+        <div className="min-h-screen bg-[#080d0b] text-slate-100">
+          <Navbar />
+          <Routes>
+            <Route path="/" element={<MatchesPage />} />
+            <Route path="/matches/:id" element={<MatchDetailPage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/signup" element={<SignupPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </div>
+      </BrowserRouter>
+    </AuthProvider>
   );
 }

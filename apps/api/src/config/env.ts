@@ -28,6 +28,26 @@ const envSchema = z.object({
   ADMIN_NAME: z.string().min(1).default('Match Admin'),
   GEMINI_API_KEY: z.string().optional().default(''),
   GEMINI_MODEL: z.string().min(1).default('gemini-2.5-flash'),
+  LLM_COMMENTARY_RPM: z.coerce.number().int().min(1).max(600).default(15),
+  LLM_COMMENTARY_BATCH_SIZE: z.coerce.number().int().min(1).max(10).default(4),
+  PUBSUB_DRIVER: z.enum(['memory', 'redis']).default('memory'),
+  LEADER_ELECTION_ENABLED: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((v) => v === 'true'),
+  LEADER_TTL_MS: z.coerce.number().int().min(1000).max(30000).default(5000),
+  VAPID_PUBLIC_KEY: z.string().optional().default(''),
+  VAPID_PRIVATE_KEY: z.string().optional().default(''),
+  VAPID_SUBJECT: z.string().default('mailto:admin@krikbuzz.live'),
+  PUSH_COOLDOWN_MS: z.coerce.number().int().min(1000).default(60000),
+  SIMULATOR_ENABLED: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('true')
+    .transform((v) => v === 'true'),
+  SIMULATOR_INTERVAL_MS: z.coerce.number().int().min(100).max(3000).default(2000),
+  MAX_RETAINED_CYCLES: z.coerce.number().int().min(2).max(100).default(5),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -38,6 +38,11 @@ void describe('Auth, roles, and matches integration', async () => {
   });
 
   after(async () => {
+    await prisma.ball.deleteMany({ where: { matchId: 'demo' } });
+    await prisma.match.update({
+      where: { id: 'demo' },
+      data: { lastSeq: 0, currentCycle: 1, currentInnings: 1 },
+    });
     await prisma.user.deleteMany({
       where: { email: { in: createdEmails } },
     });
@@ -177,6 +182,11 @@ void describe('Auth, roles, and matches integration', async () => {
       .set('Authorization', `Bearer ${adminToken}`);
 
     assert.equal(simRes.status, 200);
-    assert.equal((simRes.body as { matchId?: string }).matchId, 'demo');
+    const simBody = simRes.body as {
+      ball?: { matchId?: string; seq?: number };
+    };
+    assert.ok(simBody.ball);
+    assert.equal(simBody.ball.matchId, 'demo');
+    assert.ok(typeof simBody.ball.seq === 'number' && simBody.ball.seq >= 1);
   });
 });
