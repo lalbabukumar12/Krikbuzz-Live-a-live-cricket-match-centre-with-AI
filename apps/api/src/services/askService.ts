@@ -12,7 +12,7 @@ import { NotFoundError } from '../lib/errors.js';
 import { prisma } from '../lib/prisma.js';
 import { getLLMProvider, type LLMProvider } from '../llm/index.js';
 
-export const ASK_INTENTS = [
+const ASK_INTENTS = [
   'score',
   'target_required_rate',
   'top_scorer',
@@ -30,9 +30,7 @@ export const ASK_INTENTS = [
   'unsupported',
 ] as const;
 
-export type AskIntentType = (typeof ASK_INTENTS)[number];
-
-export const askIntentSchema = z.object({
+const askIntentSchema = z.object({
   intent: z.enum(ASK_INTENTS),
   innings: z.number().int().min(1).max(2).nullable().optional(),
   over: z.number().int().min(1).max(20).nullable().optional(),
@@ -75,7 +73,7 @@ function extractInningsParam(lower: string): 1 | 2 | null {
   return null;
 }
 
-export function parseIntentByKeywords(
+function parseIntentByKeywords(
   question: string,
   rosterNames: string[],
 ): AskIntent {
@@ -216,7 +214,7 @@ Allowed intents:
 - "unsupported": predictions about who will win, weather, pitch, opinions, player career history, other matches, unknown players, or anything not in current match balls.
 Return ONLY strict JSON: {"intent": "...", "innings": 1|2|null, "over": number|null, "count": number|null, "playerName": string|null}`;
 
-export async function classifyAskIntent(
+async function classifyAskIntent(
   question: string,
   rosterNames: string[],
   providerOverride?: LLMProvider | null,
@@ -260,7 +258,7 @@ function pickInningsStats(
   return stats.currentInnings === 2 ? stats.innings2 : stats.innings1;
 }
 
-export function renderAnswerFromStats(
+function renderAnswerFromStats(
   intent: AskIntent,
   stats: MatchCycleStats,
 ): string {

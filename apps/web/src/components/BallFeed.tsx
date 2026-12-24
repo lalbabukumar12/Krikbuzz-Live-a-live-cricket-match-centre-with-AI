@@ -1,6 +1,6 @@
 import type { BallWsMessage } from '@krikbuzz/shared';
 import { motion } from 'motion/react';
-import { useState } from 'react';
+import { memo, useState } from 'react';
 
 interface BallFeedProps {
   balls: BallWsMessage[];
@@ -90,7 +90,7 @@ function describeDelivery(ball: BallWsMessage): string {
   return `${String(ball.totalRuns)} runs`;
 }
 
-export function BallFeed({ balls }: BallFeedProps) {
+export const BallFeed = memo(function BallFeed({ balls }: BallFeedProps) {
   const [visibleLimit, setVisibleLimit] = useState<number>(PAGE_SIZE);
 
   if (balls.length === 0) {
@@ -180,4 +180,4 @@ export function BallFeed({ balls }: BallFeedProps) {
       )}
     </div>
   );
-}
+});

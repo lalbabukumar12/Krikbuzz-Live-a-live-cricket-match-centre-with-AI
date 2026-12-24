@@ -46,7 +46,7 @@ export interface BowlerStats {
   noBalls: number;
 }
 
-export interface ExtrasStats {
+interface ExtrasStats {
   total: number;
   wides: number;
   noBalls: number;
@@ -54,14 +54,14 @@ export interface ExtrasStats {
   legByes: number;
 }
 
-export interface PartnershipStats {
+interface PartnershipStats {
   wicketNumber: number;
   batters: [string, string];
   runs: number;
   balls: number;
 }
 
-export interface FallOfWicket {
+interface FallOfWicket {
   wicketNumber: number;
   score: number;
   overs: string;

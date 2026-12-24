@@ -44,7 +44,7 @@ const summaryOutputSchema = z.object({
   ]),
 });
 
-export function extractInningsFacts(
+function extractInningsFacts(
   matchId: string,
   cycle: number,
   inn: InningsStats,
@@ -105,7 +105,7 @@ export function extractInningsFacts(
   };
 }
 
-export function buildTemplateInningsSummary(
+function buildTemplateInningsSummary(
   facts: InningsSummaryFacts,
 ): InningsSummaryDto {
   const summary = `${facts.battingTeam} posted ${String(facts.runs)}/${String(facts.wickets)} in ${facts.overs} overs (RR ${facts.runRate.toFixed(2)}) against ${facts.bowlingTeam} in innings ${String(facts.innings)}.`;

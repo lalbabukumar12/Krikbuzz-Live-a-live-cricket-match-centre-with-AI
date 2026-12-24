@@ -1,7 +1,7 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { ZodError } from 'zod';
 
-export class AppError extends Error {
+class AppError extends Error {
   public readonly statusCode: number;
   public readonly code: string;
   public readonly details?: unknown;
@@ -17,12 +17,6 @@ export class AppError extends Error {
     this.statusCode = statusCode;
     this.code = code;
     this.details = details;
-  }
-}
-
-export class BadRequestError extends AppError {
-  constructor(message = 'Bad request', details?: unknown) {
-    super(400, message, 'BAD_REQUEST', details);
   }
 }
 

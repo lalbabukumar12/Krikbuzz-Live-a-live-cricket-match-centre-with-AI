@@ -2,9 +2,8 @@ import { getEnv } from '../config/env.js';
 import { GeminiLLMProvider } from './gemini.js';
 import type { LLMProvider } from './provider.js';
 
-export type { LLMGenerateRequest, LLMProvider } from './provider.js';
-export { FakeLLMProvider, type FakeLLMHandler } from './fake.js';
-export { GeminiLLMProvider } from './gemini.js';
+export type { LLMProvider } from './provider.js';
+export { FakeLLMProvider } from './fake.js';
 
 let overrideProvider: LLMProvider | null | undefined;
 

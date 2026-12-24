@@ -61,7 +61,7 @@ export function computeRunRate(runs: number, legalBalls: number): number {
   return Number(((runs * 6) / legalBalls).toFixed(2));
 }
 
-export function selectNextBowler(
+function selectNextBowler(
   bowlingPlayers: Player[],
   bowlerOvers: Record<string, number>,
   lastBowler: string | null,
@@ -176,7 +176,7 @@ export function createInitialInningsState(
   };
 }
 
-export function prepareNextDeliveryState(
+function prepareNextDeliveryState(
   state: MatchEngineState,
 ): MatchEngineState {
   if (state.isMatchComplete) {

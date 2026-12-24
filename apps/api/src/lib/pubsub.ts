@@ -42,7 +42,7 @@ export class InMemoryBallPubSub implements BallPubSub {
 
 const CHANNEL_PREFIX = 'krikbuzz:match:';
 
-export class RedisBallPubSub implements BallPubSub {
+class RedisBallPubSub implements BallPubSub {
   private readonly pub: Redis;
   private readonly sub: Redis;
   private readonly emitter = new EventEmitter();
@@ -161,7 +161,7 @@ export class RedisBallPubSub implements BallPubSub {
   }
 }
 
-export function createBallPubSub(): BallPubSub {
+function createBallPubSub(): BallPubSub {
   const env = getEnv();
   if (env.PUBSUB_DRIVER === 'redis' && env.NODE_ENV !== 'test') {
     return new RedisBallPubSub(env.REDIS_URL);

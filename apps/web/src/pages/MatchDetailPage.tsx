@@ -1,13 +1,22 @@
 import { ArrowLeft, Play } from 'lucide-react';
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { lazy, Suspense, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { AskPanel } from '../components/AskPanel';
 import { BallFeed } from '../components/BallFeed';
-import { ChatPanel } from '../components/ChatPanel';
-import { PredictPanel } from '../components/PredictPanel';
 import { Scoreboard } from '../components/Scoreboard';
 import { SummaryCard } from '../components/SummaryCard';
 import { WicketAlertButton } from '../components/WicketAlertButton';
+
+const AskPanel = lazy(() =>
+  import('../components/AskPanel').then((m) => ({ default: m.AskPanel })),
+);
+const ChatPanel = lazy(() =>
+  import('../components/ChatPanel').then((m) => ({ default: m.ChatPanel })),
+);
+const PredictPanel = lazy(() =>
+  import('../components/PredictPanel').then((m) => ({
+    default: m.PredictPanel,
+  })),
+);
 import { useAuth } from '../context/useAuth';
 import { useLiveMatch } from '../hooks/useLiveMatch';
 import { apiClient } from '../lib/api';
@@ -216,12 +225,18 @@ export function MatchDetailPage() {
                 hidden={activeTab !== 'predict'}
               >
                 {activeTab === 'predict' && (
-                  <PredictPanel
-                    matchId={id}
-                    window={predictionWindow}
-                    latestResult={latestPredictionResult}
-                    leaderboard={leaderboard}
-                  />
+                  <Suspense
+                    fallback={
+                      <div className="h-48 animate-pulse rounded-xl border border-slate-800 bg-[#0d1713]" />
+                    }
+                  >
+                    <PredictPanel
+                      matchId={id}
+                      window={predictionWindow}
+                      latestResult={latestPredictionResult}
+                      leaderboard={leaderboard}
+                    />
+                  </Suspense>
                 )}
               </div>
 
@@ -232,7 +247,13 @@ export function MatchDetailPage() {
                 hidden={activeTab !== 'chat'}
               >
                 {activeTab === 'chat' && (
-                  <ChatPanel matchId={id} messages={chatMessages} />
+                  <Suspense
+                    fallback={
+                      <div className="h-48 animate-pulse rounded-xl border border-slate-800 bg-[#0d1713]" />
+                    }
+                  >
+                    <ChatPanel matchId={id} messages={chatMessages} />
+                  </Suspense>
                 )}
               </div>
 
@@ -242,7 +263,15 @@ export function MatchDetailPage() {
                 aria-labelledby="tab-ask"
                 hidden={activeTab !== 'ask'}
               >
-                {activeTab === 'ask' && <AskPanel matchId={id} />}
+                {activeTab === 'ask' && (
+                  <Suspense
+                    fallback={
+                      <div className="h-48 animate-pulse rounded-xl border border-slate-800 bg-[#0d1713]" />
+                    }
+                  >
+                    <AskPanel matchId={id} />
+                  </Suspense>
+                )}
               </div>
             </div>
 

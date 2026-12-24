@@ -3,7 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { ForbiddenError, UnauthorizedError } from '../lib/errors.js';
 import { verifyAuthToken } from '../lib/jwt.js';
 
-export interface AuthenticatedUser {
+interface AuthenticatedUser {
   id: string;
   email: string;
   role: UserRole;

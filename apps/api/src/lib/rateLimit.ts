@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
 import { getEnv } from '../config/env.js';
 
-export interface RateLimitResult {
+interface RateLimitResult {
   allowed: boolean;
   remaining: number;
   retryAfterSeconds: number;
@@ -69,7 +69,7 @@ class InMemorySlidingWindow {
   }
 }
 
-export class SlidingWindowRateLimiter {
+class SlidingWindowRateLimiter {
   private redis: Redis | null = null;
   private redisAvailable = false;
   private connectAttempted = false;
