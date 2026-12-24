@@ -8,7 +8,7 @@ import { PredictPanel } from '../components/PredictPanel';
 import { Scoreboard } from '../components/Scoreboard';
 import { SummaryCard } from '../components/SummaryCard';
 import { WicketAlertButton } from '../components/WicketAlertButton';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 import { useLiveMatch } from '../hooks/useLiveMatch';
 import { apiClient } from '../lib/api';
 

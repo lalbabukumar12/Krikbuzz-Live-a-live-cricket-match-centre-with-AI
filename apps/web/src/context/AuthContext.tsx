@@ -1,28 +1,16 @@
 import type { LoginInput, SignupInput, UserDto } from '@krikbuzz/shared';
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from 'react';
 import { apiClient, setUnauthorizedHandler } from '../lib/api';
+import { AuthContext, type AuthContextValue } from './useAuth';
 
 const TOKEN_KEY = 'krikbuzz_token';
 const USER_KEY = 'krikbuzz_user';
-
-interface AuthContextValue {
-  user: UserDto | null;
-  token: string | null;
-  isAuthenticated: boolean;
-  login: (input: LoginInput) => Promise<UserDto>;
-  signup: (input: SignupInput) => Promise<UserDto>;
-  logout: () => void;
-}
-
-const AuthContext = createContext<AuthContextValue | null>(null);
 
 function readStoredAuth(): { token: string | null; user: UserDto | null } {
   try {
@@ -103,12 +91,4 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-}
-
-export function useAuth(): AuthContextValue {
-  const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error('useAuth must be used inside AuthProvider');
-  }
-  return ctx;
 }

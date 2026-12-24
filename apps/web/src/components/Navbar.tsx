@@ -1,6 +1,6 @@
 import { LogOut, Radio, ShieldCheck, User } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 
 export function Navbar() {
   const { user, isAuthenticated, logout } = useAuth();
