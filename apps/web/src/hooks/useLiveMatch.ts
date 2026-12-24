@@ -211,7 +211,27 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
           return;
         }
         setMatch(found);
-        setScoreboard((prev) => prev ?? found.scoreboard);
+        const serverSeq = Math.max(found.lastSeq, found.scoreboard.lastSeq);
+        if (lastSeqRef.current > serverSeq) {
+          // Server seq was reset (e.g., DB re-seed); discard stale cached seq and re-sync
+          lastSeqRef.current = 0;
+          seenSeqsRef.current.clear();
+          pendingCommentaryRef.current.clear();
+          setBalls([]);
+          setLastSeq(0);
+          setScoreboard(found.scoreboard);
+          try {
+            localStorage.removeItem(cacheKey);
+          } catch {
+            // Ignore storage errors
+          }
+          closeSocket();
+          clearRetryTimer();
+          attemptRef.current = 0;
+          connect();
+        } else {
+          setScoreboard((prev) => prev ?? found.scoreboard);
+        }
         setPredictionWindow((prev) => prev ?? winRes.window);
         setLeaderboard(lbRes.leaderboard);
         setSummaries(sumRes.summaries);
@@ -232,8 +252,6 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
         setIsLoading(false);
       }
     };
-
-    void loadInitialMatch();
 
     const clearRetryTimer = (): void => {
       if (retryTimerRef.current !== null) {
@@ -450,17 +468,20 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
         clearRetryTimer();
         retryTimerRef.current = window.setTimeout(() => {
           connect();
+    void loadInitialMatch();
         }, expDelay + jitter);
       };
     };
 
     connect();
+    void loadInitialMatch();
 
     const handleOnline = (): void => {
       if (cancelled) return;
       attemptRef.current = 0;
       clearRetryTimer();
       connect();
+    void loadInitialMatch();
     };
 
     const handleOffline = (): void => {
@@ -478,6 +499,7 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
           attemptRef.current = 0;
           clearRetryTimer();
           connect();
+    void loadInitialMatch();
         }
       }
     };

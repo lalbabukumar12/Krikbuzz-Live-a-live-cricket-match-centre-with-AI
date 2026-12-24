@@ -1,30 +1,9 @@
-import type { MatchDto } from '@krikbuzz/shared';
-import { ArrowRight, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { ArrowRight, RefreshCw, Wifi, WifiOff } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { apiClient } from '../lib/api';
+import { useLiveDashboard } from '../hooks/useLiveDashboard';
 
 export function MatchesPage() {
-  const [matches, setMatches] = useState<MatchDto[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const loadMatches = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const res = await apiClient.getMatches();
-      setMatches(res.matches);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load matches');
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadMatches();
-  }, [loadMatches]);
+  const { matches, status, isLoading, error, retry } = useLiveDashboard();
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-6">
@@ -37,16 +16,33 @@ export function MatchesPage() {
             Follow ball-by-ball action, predictions, and fan chat in real time.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            void loadMatches();
-          }}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-        >
-          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Refresh</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <span
+            role="status"
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
+              status === 'Live'
+                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                : status === 'Reconnecting'
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                  : 'border-rose-500/40 bg-rose-500/10 text-rose-300'
+            }`}
+          >
+            {status === 'Offline' ? (
+              <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>{status}</span>
+          </span>
+          <button
+            type="button"
+            onClick={retry}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
       {isLoading ? (
@@ -70,9 +66,7 @@ export function MatchesPage() {
           <p className="text-sm font-medium text-rose-200">{error}</p>
           <button
             type="button"
-            onClick={() => {
-              void loadMatches();
-            }}
+            onClick={retry}
             className="mt-4 rounded-lg bg-rose-500 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
           >
             Retry
