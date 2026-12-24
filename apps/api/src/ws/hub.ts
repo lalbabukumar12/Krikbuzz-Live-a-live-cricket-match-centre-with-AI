@@ -1,6 +1,8 @@
 import type { Server as HttpServer, IncomingMessage } from 'node:http';
 import type { BallWsMessage, MatchWsEvent } from '@krikbuzz/shared';
 import { WebSocket, WebSocketServer } from 'ws';
+import { getEnv } from '../config/env.js';
+import { isOriginAllowed, parseAllowedOrigins } from '../lib/origins.js';
 import { prisma } from '../lib/prisma.js';
 import { ballPubSub, type BallPubSub } from '../lib/pubsub.js';
 import { mapDbBallToMessage } from '../services/simulator.js';
@@ -88,7 +90,18 @@ export function attachWebSocketHub(
   const maxBufferedAmount =
     options.maxBufferedAmount ?? DEFAULT_MAX_BUFFERED_AMOUNT;
 
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const allowedOrigins = parseAllowedOrigins(getEnv().CORS_ORIGIN);
+  const wss = new WebSocketServer({
+    server,
+    path: '/ws',
+    verifyClient: (info, done) => {
+      if (isOriginAllowed(info.req.headers.origin, allowedOrigins)) {
+        done(true);
+        return;
+      }
+      done(false, 403, 'Origin not allowed');
+    },
+  });
   const rooms = new Map<string, MatchRoom>();
 
   const sendPayload = (client: ClientContext, payload: string): boolean => {

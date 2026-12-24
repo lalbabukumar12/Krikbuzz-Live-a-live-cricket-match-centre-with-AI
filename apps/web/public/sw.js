@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'krikbuzz-shell-v1';
+const CACHE_VERSION = 'krikbuzz-shell-v2';
 const SHELL_URLS = ['/', '/index.html', '/manifest.webmanifest', '/icon-192.svg'];
 
 self.addEventListener('install', (event) => {
@@ -34,17 +34,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never cache auth responses or WebSocket / API mutations
-  if (url.pathname.startsWith('/api/auth') || url.pathname.startsWith('/ws')) {
+  // Never cache API responses or WebSocket connections
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws')) {
     return;
   }
 
-  // Network-first for HTML navigation and API GETs so new deploys never serve stale shells
-  if (request.mode === 'navigate' || url.pathname.startsWith('/api/')) {
+  // Network-first for HTML navigation so new deploys never serve stale shells
+  if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok && request.mode === 'navigate') {
+          if (response.ok) {
             const copy = response.clone();
             void caches
               .open(CACHE_VERSION)
@@ -53,11 +53,8 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(async () => {
-          if (request.mode === 'navigate') {
-            const cached = await caches.match('/index.html');
-            if (cached) return cached;
-          }
-          return caches.match(request);
+          const cached = await caches.match('/index.html');
+          return cached ?? Response.error();
         }),
     );
     return;

@@ -1,5 +1,6 @@
 import type { BallWsMessage, MatchDto } from '@krikbuzz/shared';
 import type { ConnectionStatus } from '../hooks/useLiveMatch';
+import { buildMatchWsUrl } from './wsUrl';
 
 const BASE_BACKOFF_MS = 500;
 const MAX_BACKOFF_MS = 15_000;
@@ -56,12 +57,7 @@ export interface DashboardStreamOptions {
 }
 
 function defaultBuildUrl(matchId: string, since: number): string {
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const params = new URLSearchParams({ matchId });
-  if (since > 0) {
-    params.set('since', String(since));
-  }
-  return `${protocol}//${window.location.host}/ws?${params.toString()}`;
+  return buildMatchWsUrl(matchId, since > 0 ? since : null);
 }
 
 export class DashboardMatchStream {

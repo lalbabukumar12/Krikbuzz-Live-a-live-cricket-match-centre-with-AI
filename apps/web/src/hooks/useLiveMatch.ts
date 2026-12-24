@@ -12,21 +12,13 @@ import type {
 } from '@krikbuzz/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiClient } from '../lib/api';
+import { buildMatchWsUrl } from '../lib/wsUrl';
 
 export type ConnectionStatus = 'Live' | 'Reconnecting' | 'Offline';
 
 const MAX_STORED_BALLS = 240;
 const BASE_BACKOFF_MS = 500;
 const MAX_BACKOFF_MS = 15_000;
-
-function buildWsUrl(matchId: string, since: number | null): string {
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const params = new URLSearchParams({ matchId });
-  if (since !== null && since > 0) {
-    params.set('since', String(since));
-  }
-  return `${protocol}//${window.location.host}/ws?${params.toString()}`;
-}
 
 function buildAnnouncement(ball: BallWsMessage): string | null {
   if (ball.isWicket) {
@@ -285,7 +277,7 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
       setStatus('Reconnecting');
 
       const sinceParam = lastSeqRef.current > 0 ? lastSeqRef.current : null;
-      const ws = new WebSocket(buildWsUrl(matchId, sinceParam));
+      const ws = new WebSocket(buildMatchWsUrl(matchId, sinceParam));
       wsRef.current = ws;
 
       ws.onopen = () => {

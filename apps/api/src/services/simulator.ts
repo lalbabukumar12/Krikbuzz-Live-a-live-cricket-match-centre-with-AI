@@ -407,6 +407,14 @@ export class MatchSimulator {
     matchId: string,
     maxCycleInclusive: number,
   ): Promise<void> {
+    const recentChats = await prisma.chatMessage.findMany({
+      where: { matchId },
+      orderBy: { createdAt: 'desc' },
+      take: 500,
+      select: { id: true },
+    });
+    const keepChatIds = recentChats.map((c) => c.id);
+
     await prisma.$transaction([
       prisma.ball.deleteMany({
         where: {
@@ -420,6 +428,16 @@ export class MatchSimulator {
           cycle: { lte: maxCycleInclusive },
         },
       }),
+      ...(keepChatIds.length >= 500
+        ? [
+            prisma.chatMessage.deleteMany({
+              where: {
+                matchId,
+                id: { notIn: keepChatIds },
+              },
+            }),
+          ]
+        : []),
     ]);
   }
 }
