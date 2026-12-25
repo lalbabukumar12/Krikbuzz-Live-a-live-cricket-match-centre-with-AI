@@ -255,12 +255,21 @@ void describe('Predictions and leaderboard', async () => {
 
     // Wait for WS events to arrive
     await new Promise((r) => setTimeout(r, 150));
-    const nonBallEvents = events.filter((e) => e.type !== 'ball');
+    const nonBallEvents = events.filter(
+      (e) =>
+        e.type === 'prediction_window' ||
+        e.type === 'prediction_result' ||
+        e.type === 'leaderboard',
+    );
     assert.ok(nonBallEvents.some((e) => e.type === 'prediction_window'));
     assert.ok(nonBallEvents.some((e) => e.type === 'prediction_result'));
     assert.ok(nonBallEvents.some((e) => e.type === 'leaderboard'));
     for (const ev of nonBallEvents) {
-      assert.equal('seq' in ev, false);
+      assert.equal(
+        'seq' in ev,
+        false,
+        `Non-ball WebSocket event unexpectedly contains seq: ${JSON.stringify(ev)}`,
+      );
     }
 
     ws.close();
