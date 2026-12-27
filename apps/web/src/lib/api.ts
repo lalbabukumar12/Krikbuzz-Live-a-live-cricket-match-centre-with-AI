@@ -1,9 +1,14 @@
 import type {
+  AdminChatMessageDto,
+  AdminMatchDto,
+  AdminOverviewDto,
+  AdminUserDto,
   AskMatchInput,
   AuthResponse,
   BallWsMessage,
   ChatMessageDto,
   CreateChatMessageInput,
+  CreateMatchInput,
   CreatePredictionInput,
   HealthResponse,
   InningsSummaryDto,
@@ -13,6 +18,9 @@ import type {
   PredictionDto,
   PredictionWindow,
   SignupInput,
+  UpdateMatchInput,
+  UpdateUserRoleInput,
+  UserDto,
 } from '@krikbuzz/shared';
 
 export class ApiError extends Error {
@@ -105,6 +113,86 @@ export const apiClient = {
       body: JSON.stringify(input),
       skipAuth: true,
     });
+  },
+
+  adminLogin(input: LoginInput): Promise<AuthResponse> {
+    return requestJson<AuthResponse>('/api/auth/admin/login', {
+      method: 'POST',
+      body: JSON.stringify(input),
+      skipAuth: true,
+    });
+  },
+
+  me(): Promise<{ user: UserDto }> {
+    return requestJson<{ user: UserDto }>('/api/auth/me');
+  },
+
+  adminOverview(): Promise<AdminOverviewDto> {
+    return requestJson<AdminOverviewDto>('/api/admin/overview');
+  },
+
+  adminListMatches(): Promise<{ matches: AdminMatchDto[] }> {
+    return requestJson<{ matches: AdminMatchDto[] }>('/api/admin/matches');
+  },
+
+  adminCreateMatch(input: CreateMatchInput): Promise<{ match: AdminMatchDto }> {
+    return requestJson<{ match: AdminMatchDto }>('/api/admin/matches', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  adminUpdateMatch(
+    matchId: string,
+    input: UpdateMatchInput,
+  ): Promise<{ match: AdminMatchDto }> {
+    return requestJson<{ match: AdminMatchDto }>(
+      `/api/admin/matches/${encodeURIComponent(matchId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      },
+    );
+  },
+
+  adminDeleteMatch(matchId: string): Promise<{ id: string; deleted: boolean }> {
+    return requestJson<{ id: string; deleted: boolean }>(
+      `/api/admin/matches/${encodeURIComponent(matchId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  adminListChat(matchId?: string): Promise<{ messages: AdminChatMessageDto[] }> {
+    const query = matchId ? `?matchId=${encodeURIComponent(matchId)}` : '';
+    return requestJson<{ messages: AdminChatMessageDto[] }>(
+      `/api/admin/chat${query}`,
+    );
+  },
+
+  adminDeleteChatMessage(
+    messageId: string,
+  ): Promise<{ id: string; deleted: boolean }> {
+    return requestJson<{ id: string; deleted: boolean }>(
+      `/api/admin/chat/${encodeURIComponent(messageId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  adminListUsers(): Promise<{ users: AdminUserDto[] }> {
+    return requestJson<{ users: AdminUserDto[] }>('/api/admin/users');
+  },
+
+  adminUpdateUserRole(
+    userId: string,
+    input: UpdateUserRoleInput,
+  ): Promise<{ user: AdminUserDto }> {
+    return requestJson<{ user: AdminUserDto }>(
+      `/api/admin/users/${encodeURIComponent(userId)}/role`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      },
+    );
   },
 
   getMatches(): Promise<{ matches: MatchDto[] }> {

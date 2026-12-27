@@ -26,6 +26,14 @@ function readStoredAuth(): { token: string | null; user: UserDto | null } {
   }
 }
 
+function storeUser(nextUser: UserDto): void {
+  try {
+    localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const initial = useMemo(() => readStoredAuth(), []);
   const [token, setToken] = useState<string | null>(initial.token);
@@ -60,9 +68,54 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [logout]);
 
+  const refreshUser = useCallback(async (): Promise<UserDto | null> => {
+    if (!token) {
+      return null;
+    }
+    try {
+      const res = await apiClient.me();
+      setUser(res.user);
+      storeUser(res.user);
+      return res.user;
+    } catch {
+      return null;
+    }
+  }, [token]);
+
+  // Revalidate the cached session against the server so role changes or
+  // deleted accounts are reflected without waiting for the token to expire.
+  useEffect(() => {
+    if (!token) {
+      return;
+    }
+    let cancelled = false;
+    void apiClient
+      .me()
+      .then((res) => {
+        if (cancelled) {
+          return;
+        }
+        setUser(res.user);
+        storeUser(res.user);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
   const login = useCallback(
     async (input: LoginInput): Promise<UserDto> => {
       const res = await apiClient.login(input);
+      persistSession(res.token, res.user);
+      return res.user;
+    },
+    [persistSession],
+  );
+
+  const adminLogin = useCallback(
+    async (input: LoginInput): Promise<UserDto> => {
+      const res = await apiClient.adminLogin(input);
       persistSession(res.token, res.user);
       return res.user;
     },
@@ -83,11 +136,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       token,
       isAuthenticated: Boolean(token && user),
+      isAdmin: user?.role === 'admin',
       login,
+      adminLogin,
       signup,
+      refreshUser,
       logout,
     }),
-    [user, token, login, signup, logout],
+    [user, token, login, adminLogin, signup, refreshUser, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

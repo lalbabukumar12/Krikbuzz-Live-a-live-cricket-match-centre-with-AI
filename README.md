@@ -8,7 +8,8 @@ Real-time AI-powered cricket match centre built as a strict TypeScript monorepo.
 
 - **Live Match Centre (`M2`, `M3`, `M7`)**: Sticky scoreboard (runs, wickets, legal overs, run rate, target & required rate in 2nd innings, batters/bowler, current over ball chips), newest-first ball feed, and accessible `aria-live` updates.
 - **Zero-Loss Reconnect (`M3`)**: `useLiveMatch` tracks `lastSeq` and reconnects with exponential backoff + jitter using `?since=<lastSeq>`, receiving every missed ball in strict order before live events.
-- **Auth & Roles (`M1`)**: Email/password signup & login with `bcrypt`, JWT Bearer tokens, brute-force rate limiting, and server-enforced `fan` / `admin` roles.
+- **Auth & Roles (`M1`)**: Email/password signup & login with `bcrypt`, JWT Bearer tokens, brute-force rate limiting, and server-enforced `fan` / `admin` roles. Every authenticated request resolves the account from the database, so role changes and deletions apply immediately. Admin sign-in uses a dedicated, stricter rate-limited endpoint, and the admin account is bootstrapped idempotently from `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
+- **Admin Control Room**: Role-guarded `/admin` dashboard (plus `/admin/login`) for managing matches (create with default squads, edit title/format/status, bowl manual deliveries, delete non-demo matches), moderating fan chat, and promoting/demoting users with self-demotion and last-admin protections.
 - **Over Predictions & Leaderboard (`M4`)**: Predict `0-5`, `6-10`, or `11+` runs for the next over. Locked server-side on first delivery, one prediction per user per `(match, cycle, innings, over)` via DB unique constraint, scored idempotently (`10` pts exact, `3` pts adjacent).
 - **AI-Moderated Fan Chat (`M5`)**: Real-time chat over WebSocket, Redis atomic sliding-window rate limit (`5` messages / `10s`, HTTP `429` with `Retry-After`), local obfuscation/slur filter + Gemini JSON moderation (`HTTP 422`), prompt-injection hardened.
 - **Async AI Commentary (`M6a`)**: Non-blocking background worker with rate-limit batching, circuit breaker, strict anti-hallucination output validation, and varied template fallback.
@@ -96,12 +97,12 @@ Open `http://localhost` (Nginx proxies `/api` and `/ws` across `api-1` and `api-
 | `CORS_ORIGIN` | `http://localhost:5173` | Allowed origin(s), comma-separated |
 | `DATABASE_URL` | — | PostgreSQL connection string |
 | `REDIS_URL` | `redis://localhost:6379` | Redis connection string |
-| `JWT_SECRET` | dev fallback | JWT signing secret (min 16 chars; set strong secret in prod) |
+| `JWT_SECRET` | dev fallback | JWT signing secret (min 16 chars in dev; in production must be a unique non-example secret of 32+ chars or the API refuses to boot) |
 | `JWT_EXPIRES_IN` | `7d` | JWT token lifetime |
 | `AUTH_RATE_LIMIT_WINDOW_MS` | `60000` | Auth brute-force window (ms) |
 | `AUTH_RATE_LIMIT_MAX` | `100` | Max auth attempts per IP per window |
-| `ADMIN_EMAIL` | `admin@krikbuzz.live` | Seeded admin email |
-| `ADMIN_PASSWORD` | `AdminPassword123!` | Seeded admin password |
+| `ADMIN_EMAIL` | `admin@krikbuzz.live` | Admin account email (cannot be claimed by public signup) |
+| `ADMIN_PASSWORD` | `AdminPassword123!` | Admin account password. In production this must be a non-default value of 12+ chars; otherwise admin sign-in fails closed with `503 ADMIN_SIGN_IN_DISABLED` and public features keep working |
 | `ADMIN_NAME` | `Match Admin` | Seeded admin display name |
 | `GEMINI_API_KEY` | `""` | Optional Gemini API key (template/local fallback when empty) |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model name |
@@ -126,6 +127,8 @@ Open `http://localhost` (Nginx proxies `/api` and `/ws` across `api-1` and `api-
 - `GET /api/health` → `{ "status": "ok" }`
 - `POST /api/auth/signup` `{ email, password, name }` → `201` `{ token, user }` (always creates `fan`)
 - `POST /api/auth/login` `{ email, password }` → `200` `{ token, user }`
+- `POST /api/auth/admin/login` `{ email, password }` → `200` `{ token, user }` for admin accounts only (`403` for fans, stricter 10 attempts / 15 min rate limit)
+- `GET /api/auth/me` *(auth)* → `{ user }` (current database-backed account)
 - `GET /api/matches` → `{ matches }` (includes live `scoreboard`)
 - `GET /api/matches/:id/balls?since=<seq>` → `{ balls }` (`seq > since`, ascending)
 - `GET /api/matches/:id/summaries` → `{ summaries }`
@@ -135,6 +138,14 @@ Open `http://localhost` (Nginx proxies `/api` and `/ws` across `api-1` and `api-
 - `GET /api/matches/:id/chat` & `POST /api/matches/:id/chat` *(auth)* `{ text }` (`422` abuse, `429` rate limit)
 - `POST /api/matches/:id/ask` `{ question }` → `{ answer }`
 - `POST /api/matches/:id/simulate` *(admin auth)* → bowls 1 serialized delivery
+- **Admin only** (`/api/admin/*`, `401` anonymous, `403` fan — role re-checked in DB per request):
+  - `GET /api/admin/overview` → `{ admin, counts }`
+  - `GET /api/admin/matches` → `{ matches }` (with ball/prediction/chat counts)
+  - `POST /api/admin/matches` `{ title, format?, status?, teamAName, teamAShort, teamBName, teamBShort, oversPerInnings?, id?, teamAPlayers?, teamBPlayers? }` → `201` `{ match }`
+  - `PATCH /api/admin/matches/:id` `{ title?, format?, status?, oversPerInnings? }` → `{ match }` (`oversPerInnings` only before the first delivery; demo match must stay `live`)
+  - `DELETE /api/admin/matches/:id` → `{ id, deleted }` (demo match cannot be deleted)
+  - `GET /api/admin/chat?matchId=` → `{ messages }`, `DELETE /api/admin/chat/:id` → `{ id, deleted }`
+  - `GET /api/admin/users` → `{ users }`, `PATCH /api/admin/users/:id/role` `{ role: "fan" | "admin" }` → `{ user }` (cannot demote yourself, the configured admin, or the last admin)
 - `GET /api/push/vapid-public-key`, `POST /api/push/subscribe`, `POST /api/push/unsubscribe`
 
 ### WebSocket `/ws?matchId=<id>&since=<seq>`

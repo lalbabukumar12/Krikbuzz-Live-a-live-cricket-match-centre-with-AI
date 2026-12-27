@@ -5,8 +5,11 @@ export interface AuthContextValue {
   user: UserDto | null;
   token: string | null;
   isAuthenticated: boolean;
+  isAdmin: boolean;
   login: (input: LoginInput) => Promise<UserDto>;
+  adminLogin: (input: LoginInput) => Promise<UserDto>;
   signup: (input: SignupInput) => Promise<UserDto>;
+  refreshUser: () => Promise<UserDto | null>;
   logout: () => void;
 }
 

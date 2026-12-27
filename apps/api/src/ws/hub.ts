@@ -2,7 +2,12 @@ import type { Server as HttpServer, IncomingMessage } from 'node:http';
 import type { BallWsMessage, MatchWsEvent } from '@krikbuzz/shared';
 import { WebSocket, WebSocketServer } from 'ws';
 import { getEnv } from '../config/env.js';
-import { isOriginAllowed, parseAllowedOrigins } from '../lib/origins.js';
+import {
+  getRequestHost,
+  isOriginAllowed,
+  isSameOrigin,
+  parseAllowedOrigins,
+} from '../lib/origins.js';
 import { prisma } from '../lib/prisma.js';
 import { ballPubSub, type BallPubSub } from '../lib/pubsub.js';
 import { mapDbBallToMessage } from '../services/simulator.js';
@@ -95,7 +100,11 @@ export function attachWebSocketHub(
     server,
     path: '/ws',
     verifyClient: (info, done) => {
-      if (isOriginAllowed(info.req.headers.origin, allowedOrigins)) {
+      const origin = info.req.headers.origin;
+      if (
+        isOriginAllowed(origin, allowedOrigins) ||
+        isSameOrigin(origin, getRequestHost(info.req.headers))
+      ) {
         done(true);
         return;
       }

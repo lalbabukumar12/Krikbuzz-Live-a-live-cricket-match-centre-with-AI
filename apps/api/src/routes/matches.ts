@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { NotFoundError, asyncHandler } from '../lib/errors.js';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { MATCH_SELECT, toMatchDto } from '../services/matchMapper.js';
 import { mapDbBallToMessage, matchSimulator } from '../services/simulator.js';
 
 const sinceQuerySchema = z.object({
@@ -17,32 +18,13 @@ export function createMatchesRouter(): Router {
     asyncHandler(async (_req, res) => {
       const matches = await prisma.match.findMany({
         orderBy: { createdAt: 'asc' },
-        select: {
-          id: true,
-          title: true,
-          format: true,
-          status: true,
-          teamAName: true,
-          teamAShort: true,
-          teamAPlayers: true,
-          teamBName: true,
-          teamBShort: true,
-          teamBPlayers: true,
-          oversPerInnings: true,
-          currentCycle: true,
-          currentInnings: true,
-          lastSeq: true,
-          isSimulatorRunning: true,
-          createdAt: true,
-          updatedAt: true,
-        },
+        select: MATCH_SELECT,
       });
 
       const matchesWithScoreboard = await Promise.all(
-        matches.map(async (match) => ({
-          ...match,
-          scoreboard: await matchSimulator.getScoreboard(match.id),
-        })),
+        matches.map(async (match) =>
+          toMatchDto(match, await matchSimulator.getScoreboard(match.id)),
+        ),
       );
 
       res.status(200).json({ matches: matchesWithScoreboard });

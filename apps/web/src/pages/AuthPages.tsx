@@ -17,8 +17,10 @@ export function LoginPage() {
     setError(null);
     setIsSubmitting(true);
     try {
-      await login({ email, password });
-      await navigate('/matches/demo');
+      const signedInUser = await login({ email, password });
+      await navigate(
+        signedInUser.role === 'admin' ? '/admin' : '/matches/demo',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
@@ -106,12 +108,20 @@ export function LoginPage() {
           >
             Create an account
           </Link>
-          <Link
-            to="/matches/demo"
-            className="text-slate-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-          >
-            Watch as guest
-          </Link>
+          <div className="flex items-center gap-3">
+            <Link
+              to="/admin/login"
+              className="text-amber-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+            >
+              Admin sign in
+            </Link>
+            <Link
+              to="/matches/demo"
+              className="text-slate-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              Watch as guest
+            </Link>
+          </div>
         </div>
       </div>
     </main>

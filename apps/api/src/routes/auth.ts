@@ -3,10 +3,27 @@ import { Prisma, Role } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { getEnv } from '../config/env.js';
-import { ConflictError, UnauthorizedError, asyncHandler } from '../lib/errors.js';
+import { getEnv, isAdminSignInConfigured } from '../config/env.js';
+import {
+  ConflictError,
+  ForbiddenError,
+  ServiceUnavailableError,
+  UnauthorizedError,
+  asyncHandler,
+} from '../lib/errors.js';
 import { signAuthToken } from '../lib/jwt.js';
 import { prisma } from '../lib/prisma.js';
+import { requireAuth } from '../middleware/auth.js';
+
+const ADMIN_LOGIN_WINDOW_MS = 15 * 60_000;
+const ADMIN_LOGIN_MAX_ATTEMPTS = 10;
+
+// Compared against when an email is unknown so failed lookups cost the same
+// time as a wrong password.
+const TIMING_GUARD_HASH = bcrypt.hashSync(
+  'krikbuzz-timing-guard-not-a-real-account',
+  10,
+);
 
 function toUserDto(user: {
   id: string;
@@ -39,12 +56,30 @@ export function createAuthRouter(): Router {
     },
   });
 
+  const adminLoginRateLimiter = rateLimit({
+    windowMs: ADMIN_LOGIN_WINDOW_MS,
+    limit: ADMIN_LOGIN_MAX_ATTEMPTS,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    skipSuccessfulRequests: true,
+    handler: (_req, res) => {
+      res.status(429).json({
+        error: 'Too many admin sign-in attempts, please try again later',
+        code: 'TOO_MANY_REQUESTS',
+      });
+    },
+  });
+
   router.post(
     '/signup',
     authRateLimiter,
     asyncHandler(async (req, res) => {
       const input = signupSchema.parse(req.body);
       const normalizedEmail = input.email.toLowerCase();
+
+      if (normalizedEmail === env.ADMIN_EMAIL.trim().toLowerCase()) {
+        throw new ConflictError('This email address is reserved');
+      }
 
       const existing = await prisma.user.findUnique({
         where: { email: normalizedEmail },
@@ -113,12 +148,20 @@ export function createAuthRouter(): Router {
         },
       });
 
-      const isPasswordValid = found
-        ? await bcrypt.compare(input.password, found.passwordHash)
-        : false;
+      const isPasswordValid = await bcrypt.compare(
+        input.password,
+        found?.passwordHash ?? TIMING_GUARD_HASH,
+      );
 
       if (!found || !isPasswordValid) {
         throw new UnauthorizedError('Invalid email or password');
+      }
+
+      if (found.role === Role.admin && !isAdminSignInConfigured(env)) {
+        throw new ServiceUnavailableError(
+          'Admin sign-in is disabled until ADMIN_PASSWORD is set to a strong secret',
+          'ADMIN_SIGN_IN_DISABLED',
+        );
       }
 
       const user = toUserDto(found);
@@ -127,6 +170,69 @@ export function createAuthRouter(): Router {
       res.status(200).json({ token, user });
     }),
   );
+
+  router.post(
+    '/admin/login',
+    adminLoginRateLimiter,
+    asyncHandler(async (req, res) => {
+      if (!isAdminSignInConfigured(env)) {
+        throw new ServiceUnavailableError(
+          'Admin sign-in is disabled until ADMIN_PASSWORD is set to a strong secret',
+          'ADMIN_SIGN_IN_DISABLED',
+        );
+      }
+
+      const input = loginSchema.parse(req.body);
+      const normalizedEmail = input.email.toLowerCase();
+
+      const found = await prisma.user.findUnique({
+        where: { email: normalizedEmail },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          role: true,
+          passwordHash: true,
+        },
+      });
+
+      const isPasswordValid = await bcrypt.compare(
+        input.password,
+        found?.passwordHash ?? TIMING_GUARD_HASH,
+      );
+
+      if (!found || !isPasswordValid) {
+        throw new UnauthorizedError('Invalid email or password');
+      }
+
+      if (found.role !== Role.admin) {
+        throw new ForbiddenError('This account does not have admin access');
+      }
+
+      const user = toUserDto(found);
+      const token = signAuthToken(user);
+
+      res.status(200).json({ token, user });
+    }),
+  );
+
+  router.get('/me', requireAuth, (req, res) => {
+    if (!req.user) {
+      res.status(401).json({
+        error: 'Authentication required',
+        code: 'UNAUTHORIZED',
+      });
+      return;
+    }
+
+    const user: UserDto = {
+      id: req.user.id,
+      email: req.user.email,
+      name: req.user.name,
+      role: req.user.role,
+    };
+    res.status(200).json({ user });
+  });
 
   return router;
 }

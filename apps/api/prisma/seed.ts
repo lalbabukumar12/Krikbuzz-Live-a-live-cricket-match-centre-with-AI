@@ -1,7 +1,6 @@
 import { playerSchema, type Player } from '@krikbuzz/shared';
-import { PrismaClient, Role } from '@prisma/client';
-import bcrypt from 'bcryptjs';
-import { getEnv } from '../src/config/env.js';
+import { PrismaClient } from '@prisma/client';
+import { ensureConfiguredAdmin } from '../src/services/adminAccount.js';
 
 const TEAM_A_PLAYERS: Player[] = [
   { id: 'mum-1', name: 'Aarav Kulkarni', role: 'batter', battingStyle: 'RHB', bowlingStyle: null },
@@ -32,7 +31,6 @@ const TEAM_B_PLAYERS: Player[] = [
 ];
 
 async function seed(): Promise<void> {
-  const env = getEnv();
   const prisma = new PrismaClient();
 
   try {
@@ -43,22 +41,7 @@ async function seed(): Promise<void> {
       throw new Error('Each seeded team must have exactly 11 players');
     }
 
-    const passwordHash = await bcrypt.hash(env.ADMIN_PASSWORD, 10);
-
-    const adminUser = await prisma.user.upsert({
-      where: { email: env.ADMIN_EMAIL.toLowerCase() },
-      update: {
-        name: env.ADMIN_NAME,
-        passwordHash,
-        role: Role.admin,
-      },
-      create: {
-        email: env.ADMIN_EMAIL.toLowerCase(),
-        name: env.ADMIN_NAME,
-        passwordHash,
-        role: Role.admin,
-      },
-    });
+    const adminResult = await ensureConfiguredAdmin(prisma);
 
     const demoMatch = await prisma.match.upsert({
       where: { id: 'demo' },
@@ -91,9 +74,15 @@ async function seed(): Promise<void> {
       },
     });
 
-    console.log(
-      `[seed] Admin user ready: ${adminUser.email} (role=${adminUser.role})`,
-    );
+    if (adminResult.skipped) {
+      console.warn(
+        '[seed] Admin account skipped: ADMIN_PASSWORD must be a strong non-default value in production',
+      );
+    } else {
+      console.log(
+        `[seed] Admin user ready: ${adminResult.email} (created=${String(adminResult.created)}, updated=${String(adminResult.updated)})`,
+      );
+    }
     console.log(
       `[seed] Demo match ready: ${demoMatch.id} (${demoMatch.teamAShort} vs ${demoMatch.teamBShort}, 11 players each)`,
     );

@@ -5,6 +5,7 @@ import { LeaderElector, RedisLeaderLockBackend } from './lib/leader.js';
 import { prisma } from './lib/prisma.js';
 import { ballPubSub } from './lib/pubsub.js';
 import { chatRateLimiter } from './lib/rateLimit.js';
+import { ensureConfiguredAdmin } from './services/adminAccount.js';
 import { commentaryWorker } from './services/commentaryWorker.js';
 import { matchSimulator } from './services/simulator.js';
 import { attachWebSocketHub } from './ws/hub.js';
@@ -12,6 +13,17 @@ import { attachWebSocketHub } from './ws/hub.js';
 async function main(): Promise<void> {
   const env = getEnv();
   await prisma.$connect();
+
+  if (env.NODE_ENV !== 'test') {
+    const admin = await ensureConfiguredAdmin();
+    if (admin.skipped) {
+      console.warn(
+        '[admin] ADMIN_PASSWORD is not configured with a strong non-default value; admin sign-in is disabled in production',
+      );
+    } else if (admin.created || admin.updated) {
+      console.log(`[admin] Configured admin account ready: ${admin.email}`);
+    }
+  }
 
   const app = createApp();
   const server = http.createServer(app);

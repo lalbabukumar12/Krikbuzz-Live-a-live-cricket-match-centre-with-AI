@@ -7,7 +7,13 @@ import express, { type Express } from 'express';
 import helmet from 'helmet';
 import { getEnv } from './config/env.js';
 import { errorHandler, notFoundHandler } from './lib/errors.js';
-import { isOriginAllowed, parseAllowedOrigins } from './lib/origins.js';
+import {
+  getRequestHost,
+  isOriginAllowed,
+  isSameOrigin,
+  parseAllowedOrigins,
+} from './lib/origins.js';
+import { createAdminRouter } from './routes/admin.js';
 import { createAskRouter } from './routes/ask.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createChatRouter } from './routes/chat.js';
@@ -80,22 +86,27 @@ export function createApp(): Express {
 
   const allowedOrigins = parseAllowedOrigins(env.CORS_ORIGIN);
 
-  app.use(
+  app.use((req, res, next) => {
+    const requestHost = getRequestHost(req.headers);
     cors({
       origin: (origin, callback) => {
-        if (isOriginAllowed(origin, allowedOrigins)) {
+        if (
+          isOriginAllowed(origin, allowedOrigins) ||
+          isSameOrigin(origin, requestHost)
+        ) {
           callback(null, true);
           return;
         }
         callback(new Error(`Origin not allowed by CORS: ${String(origin)}`));
       },
       credentials: true,
-    }),
-  );
+    })(req, res, next);
+  });
   app.use(express.json({ limit: '1mb' }));
 
   app.use('/api', healthRouter);
   app.use('/api/auth', createAuthRouter());
+  app.use('/api/admin', createAdminRouter());
   app.use('/api/matches', createMatchesRouter());
   app.use('/api/matches', createPredictionsRouter());
   app.use('/api/matches', createChatRouter());

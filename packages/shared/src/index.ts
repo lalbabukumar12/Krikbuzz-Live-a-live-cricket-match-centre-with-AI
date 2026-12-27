@@ -44,6 +44,73 @@ export const loginSchema = z.object({
 });
 export type LoginInput = z.infer<typeof loginSchema>;
 
+const matchIdSchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(40)
+  .regex(
+    /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
+    'Match id must use lowercase letters, numbers, or hyphens',
+  );
+
+const teamShortSchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(5)
+  .transform((value) => value.toUpperCase());
+
+export const createMatchSchema = z
+  .object({
+    id: matchIdSchema.optional(),
+    title: z.string().trim().min(3).max(120),
+    format: z.string().trim().min(1).max(20).default('T20'),
+    status: z.enum(MATCH_STATUSES).default('scheduled'),
+    teamAName: z.string().trim().min(2).max(60),
+    teamAShort: teamShortSchema,
+    teamBName: z.string().trim().min(2).max(60),
+    teamBShort: teamShortSchema,
+    oversPerInnings: z.number().int().min(1).max(50).default(20),
+    teamAPlayers: z.array(playerSchema).length(11).optional(),
+    teamBPlayers: z.array(playerSchema).length(11).optional(),
+  })
+  .refine((value) => value.teamAShort !== value.teamBShort, {
+    path: ['teamBShort'],
+    message: 'Team short codes must be different',
+  })
+  .refine((value) => value.teamAName.toLowerCase() !== value.teamBName.toLowerCase(), {
+    path: ['teamBName'],
+    message: 'Team names must be different',
+  });
+export type CreateMatchInput = z.infer<typeof createMatchSchema>;
+
+export const updateMatchSchema = z
+  .object({
+    title: z.string().trim().min(3).max(120).optional(),
+    format: z.string().trim().min(1).max(20).optional(),
+    status: z.enum(MATCH_STATUSES).optional(),
+    oversPerInnings: z.number().int().min(1).max(50).optional(),
+  })
+  .refine(
+    (value) =>
+      value.title !== undefined ||
+      value.format !== undefined ||
+      value.status !== undefined ||
+      value.oversPerInnings !== undefined,
+    { message: 'At least one field must be provided' },
+  );
+export type UpdateMatchInput = z.infer<typeof updateMatchSchema>;
+
+export const updateUserRoleSchema = z.object({
+  role: z.enum(USER_ROLES),
+});
+export type UpdateUserRoleInput = z.infer<typeof updateUserRoleSchema>;
+
+export const adminChatQuerySchema = z.object({
+  matchId: z.string().trim().min(1).max(60).optional(),
+});
+
 export const createPredictionSchema = z.object({
   innings: z.number().int().min(1).max(2),
   over: z.number().int().min(1),
@@ -285,6 +352,49 @@ export type MatchWsEvent =
   | ChatWsMessage
   | CommentaryWsMessage
   | InningsSummaryWsMessage;
+
+export interface AdminOverviewDto {
+  admin: UserDto;
+  counts: {
+    matches: number;
+    liveMatches: number;
+    users: number;
+    admins: number;
+    chatMessages: number;
+    balls: number;
+  };
+}
+
+export interface AdminMatchDto extends MatchDto {
+  counts: {
+    balls: number;
+    predictions: number;
+    chatMessages: number;
+  };
+}
+
+export interface AdminChatMessageDto {
+  id: string;
+  matchId: string;
+  matchTitle: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface AdminUserDto {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  createdAt: string;
+  counts: {
+    predictions: number;
+    chatMessages: number;
+  };
+}
 
 export interface HealthResponse {
   status: 'ok';

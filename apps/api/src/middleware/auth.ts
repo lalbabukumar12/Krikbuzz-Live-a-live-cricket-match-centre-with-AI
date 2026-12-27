@@ -2,10 +2,12 @@ import type { UserRole } from '@krikbuzz/shared';
 import type { NextFunction, Request, Response } from 'express';
 import { ForbiddenError, UnauthorizedError } from '../lib/errors.js';
 import { verifyAuthToken } from '../lib/jwt.js';
+import { prisma } from '../lib/prisma.js';
 
 interface AuthenticatedUser {
   id: string;
   email: string;
+  name: string;
   role: UserRole;
 }
 
@@ -32,17 +34,31 @@ export function requireAuth(
     return;
   }
 
+  let userId: string;
   try {
-    const payload = verifyAuthToken(token);
-    req.user = {
-      id: payload.sub,
-      email: payload.email,
-      role: payload.role,
-    };
-    next();
+    userId = verifyAuthToken(token).sub;
   } catch {
     next(new UnauthorizedError('Invalid or expired token'));
+    return;
   }
+
+  // Role and account state are read from the database on every request so a
+  // role change or deleted account takes effect immediately instead of when
+  // the JWT expires.
+  void prisma.user
+    .findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, name: true, role: true },
+    })
+    .then((user) => {
+      if (!user) {
+        next(new UnauthorizedError('Account no longer exists'));
+        return;
+      }
+      req.user = user;
+      next();
+    })
+    .catch(next);
 }
 
 export function requireRole(...allowedRoles: UserRole[]) {
