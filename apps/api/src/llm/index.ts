@@ -6,6 +6,8 @@ export type { LLMProvider } from './provider.js';
 export { FakeLLMProvider } from './fake.js';
 
 let overrideProvider: LLMProvider | null | undefined;
+let cachedProvider: LLMProvider | null = null;
+let cachedProviderKey = '';
 
 export function setLLMProviderOverride(
   provider: LLMProvider | null | undefined,
@@ -23,8 +25,15 @@ export function getLLMProvider(): LLMProvider | null {
     return null;
   }
 
-  return new GeminiLLMProvider({
+  const cacheKey = `${env.GEMINI_MODEL}:${env.GEMINI_API_KEY}`;
+  if (cachedProvider && cachedProviderKey === cacheKey) {
+    return cachedProvider;
+  }
+
+  cachedProvider = new GeminiLLMProvider({
     apiKey: env.GEMINI_API_KEY,
     model: env.GEMINI_MODEL,
   });
+  cachedProviderKey = cacheKey;
+  return cachedProvider;
 }

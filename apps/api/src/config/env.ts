@@ -30,6 +30,12 @@ const envSchema = z.object({
   GEMINI_MODEL: z.string().min(1).default('gemini-2.5-flash'),
   LLM_COMMENTARY_RPM: z.coerce.number().int().min(1).max(600).default(15),
   LLM_COMMENTARY_BATCH_SIZE: z.coerce.number().int().min(1).max(10).default(4),
+  LLM_COMMENTARY_BATCH_WAIT_MS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(15_000)
+    .default(3500),
   PUBSUB_DRIVER: z.enum(['memory', 'redis']).default('memory'),
   LEADER_ELECTION_ENABLED: z
     .enum(['true', 'false'])

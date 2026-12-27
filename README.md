@@ -107,6 +107,7 @@ Open `http://localhost` (Nginx proxies `/api` and `/ws` across `api-1` and `api-
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model name |
 | `LLM_COMMENTARY_RPM` | `15` | Max commentary LLM requests per minute |
 | `LLM_COMMENTARY_BATCH_SIZE` | `4` | Max balls batched per commentary request |
+| `LLM_COMMENTARY_BATCH_WAIT_MS` | `3500` | Max ms a delivery waits to join a commentary batch under rate pressure |
 | `PUBSUB_DRIVER` | `memory` | `memory` or `redis` |
 | `LEADER_ELECTION_ENABLED` | `false` | `true` for multi-instance Redis leader lock |
 | `LEADER_TTL_MS` | `5000` | Leader lock lease TTL (ms) |
