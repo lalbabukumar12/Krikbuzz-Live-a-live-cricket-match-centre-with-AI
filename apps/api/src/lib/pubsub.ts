@@ -40,6 +40,27 @@ export class InMemoryBallPubSub implements BallPubSub {
   }
 }
 
+/**
+ * Publishes an event without letting a transient broker failure (e.g. Redis
+ * blip) fail the request or mutation that produced it. Durable readers recover
+ * missed balls from PostgreSQL, and clients refresh over REST on reconnect.
+ */
+export async function safePublishEvent(
+  pubSub: BallPubSub,
+  event: MatchWsEvent,
+): Promise<boolean> {
+  try {
+    await pubSub.publishEvent(event);
+    return true;
+  } catch (err) {
+    console.error(
+      `[pubsub] Failed to publish ${event.type} for match ${event.matchId}:`,
+      err instanceof Error ? err.message : err,
+    );
+    return false;
+  }
+}
+
 const CHANNEL_PREFIX = 'krikbuzz:match:';
 
 class RedisBallPubSub implements BallPubSub {

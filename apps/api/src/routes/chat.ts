@@ -12,7 +12,7 @@ import {
   asyncHandler,
 } from '../lib/errors.js';
 import { prisma } from '../lib/prisma.js';
-import { ballPubSub } from '../lib/pubsub.js';
+import { ballPubSub, safePublishEvent } from '../lib/pubsub.js';
 import { chatRateLimiter } from '../lib/rateLimit.js';
 import { requireAuth } from '../middleware/auth.js';
 import { moderateChatMessage } from '../services/moderation.js';
@@ -137,7 +137,7 @@ export function createChatRouter(): Router {
         time,
       };
 
-      await ballPubSub.publishEvent(wsEvent);
+      await safePublishEvent(ballPubSub, wsEvent);
 
       res.status(201).json({ message: messageDto });
     }),

@@ -21,7 +21,7 @@ import {
 } from '../engine/predictions.js';
 import { ConflictError, NotFoundError } from '../lib/errors.js';
 import { prisma } from '../lib/prisma.js';
-import { ballPubSub } from '../lib/pubsub.js';
+import { ballPubSub, safePublishEvent } from '../lib/pubsub.js';
 
 export function mapDbPredictionToDto(row: Prediction): PredictionDto {
   return {
@@ -369,7 +369,7 @@ export async function reconcilePendingPredictions(
 
   if (anyScored) {
     const leaderboard = await getLeaderboard(matchId);
-    await ballPubSub.publishEvent({
+    await safePublishEvent(ballPubSub, {
       type: 'leaderboard',
       matchId,
       leaderboard,
@@ -448,16 +448,16 @@ export async function publishPredictionUpdatesAfterBall(params: {
     currentOverStarted,
   });
 
-  await ballPubSub.publishEvent({
+  await safePublishEvent(ballPubSub, {
     type: 'prediction_window',
     matchId: params.matchId,
     window,
   });
 
   if (params.resultEvent) {
-    await ballPubSub.publishEvent(params.resultEvent);
+    await safePublishEvent(ballPubSub, params.resultEvent);
     const leaderboard = await getLeaderboard(params.matchId);
-    await ballPubSub.publishEvent({
+    await safePublishEvent(ballPubSub, {
       type: 'leaderboard',
       matchId: params.matchId,
       leaderboard,

@@ -148,6 +148,9 @@ export class LeaderElector {
   }
 
   public start(): void {
+    if (this.timer || this.inFlight) {
+      return;
+    }
     this.stopped = false;
     void this.tick();
   }

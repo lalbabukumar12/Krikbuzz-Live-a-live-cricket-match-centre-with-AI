@@ -93,7 +93,11 @@ async function main(): Promise<void> {
                   : Array.isArray(data)
                     ? Buffer.concat(data).toString('utf8')
                     : Buffer.from(data).toString('utf8');
-            const msg = JSON.parse(rawText) as BallWsMessage;
+            const parsed = JSON.parse(rawText) as { type?: string };
+            if (parsed.type !== 'ball') {
+              return;
+            }
+            const msg = parsed as BallWsMessage;
             if (msg.seq >= expectedSeqStart) {
               const emittedAt = emitTimestamps.get(msg.seq);
               if (emittedAt !== undefined) {

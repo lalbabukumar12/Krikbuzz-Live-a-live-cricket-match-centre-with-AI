@@ -5,20 +5,24 @@ import type {
   InningsSummaryDto,
   LeaderboardEntry,
   MatchDto,
-  MatchWsEvent,
   PredictionResultWsMessage,
   PredictionWindow,
   ScoreboardSnapshot,
 } from '@krikbuzz/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiClient } from '../lib/api';
+import { computeReconnectDelay } from '../lib/reconnect';
 import { buildMatchWsUrl } from '../lib/wsUrl';
 
 export type ConnectionStatus = 'Live' | 'Reconnecting' | 'Offline';
 
 const MAX_STORED_BALLS = 240;
-const BASE_BACKOFF_MS = 500;
-const MAX_BACKOFF_MS = 15_000;
+const CACHED_BALLS_LIMIT = 40;
+const CACHE_PERSIST_INTERVAL_MS = 1000;
+const WATCHDOG_INTERVAL_MS = 15_000;
+const HEARTBEAT_STALE_MS = 75_000;
+const FATAL_CLOSE_CODES = new Set([4000, 4001, 4004]);
+const STALE_SINCE_CLOSE_CODE = 4009;
 
 function buildAnnouncement(ball: BallWsMessage): string | null {
   if (ball.isWicket) {
@@ -86,13 +90,16 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
   const [reloadTick, setReloadTick] = useState<number>(0);
 
   const lastSeqRef = useRef<number>(0);
-  const seenSeqsRef = useRef<Set<number>>(new Set());
+  const ballsRef = useRef<BallWsMessage[]>([]);
+  const scoreboardRef = useRef<ScoreboardSnapshot | null>(null);
+  const lastUpdatedRef = useRef<string | null>(null);
   const seenChatIdsRef = useRef<Set<string>>(new Set());
   const pendingCommentaryRef = useRef<Map<number, string>>(new Map());
   const wsRef = useRef<WebSocket | null>(null);
   const retryTimerRef = useRef<number | null>(null);
   const attemptRef = useRef<number>(0);
   const isUnmountedRef = useRef<boolean>(false);
+  const lastMessageAtRef = useRef<number>(0);
 
   const retry = useCallback(() => {
     setError(null);
@@ -103,7 +110,9 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
   useEffect(() => {
     isUnmountedRef.current = false;
     lastSeqRef.current = 0;
-    seenSeqsRef.current.clear();
+    ballsRef.current = [];
+    scoreboardRef.current = null;
+    lastUpdatedRef.current = null;
     seenChatIdsRef.current.clear();
     pendingCommentaryRef.current.clear();
     setBalls([]);
@@ -120,6 +129,8 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
     setIsLoading(true);
 
     const cacheKey = `krikbuzz_offline_match_${matchId}`;
+    let persistTimer: number | null = null;
+
     try {
       const rawCached = localStorage.getItem(cacheKey);
       if (rawCached) {
@@ -130,20 +141,32 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
           updatedAt?: string;
         };
         if (cached.scoreboard) {
+          scoreboardRef.current = cached.scoreboard;
           setScoreboard(cached.scoreboard);
           setIsLoading(false);
         }
         if (Array.isArray(cached.balls) && cached.balls.length > 0) {
-          setBalls(cached.balls);
-          for (const b of cached.balls) {
-            seenSeqsRef.current.add(b.seq);
-          }
+          const cachedBalls = cached.balls
+            .slice()
+            .sort((a, b) => b.seq - a.seq)
+            .slice(0, MAX_STORED_BALLS);
+          ballsRef.current = cachedBalls;
+          setBalls(cachedBalls);
         }
-        if (typeof cached.lastSeq === 'number' && cached.lastSeq > 0) {
-          lastSeqRef.current = cached.lastSeq;
-          setLastSeq(cached.lastSeq);
+        const maxCachedBallSeq = cached.balls?.reduce(
+          (max, b) => Math.max(max, b.seq),
+          0,
+        );
+        const cachedSeq = Math.max(
+          typeof cached.lastSeq === 'number' ? cached.lastSeq : 0,
+          maxCachedBallSeq ?? 0,
+        );
+        if (cachedSeq > 0) {
+          lastSeqRef.current = cachedSeq;
+          setLastSeq(cachedSeq);
         }
         if (typeof cached.updatedAt === 'string') {
+          lastUpdatedRef.current = cached.updatedAt;
           setLastUpdatedAt(cached.updatedAt);
         }
       }
@@ -152,6 +175,46 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
     }
 
     let cancelled = false;
+    let matchLoadPromise: Promise<void> | null = null;
+
+    const persistCacheNow = (): void => {
+      const payload = {
+        scoreboard: scoreboardRef.current,
+        balls: ballsRef.current.slice(0, CACHED_BALLS_LIMIT),
+        lastSeq: lastSeqRef.current,
+        updatedAt: lastUpdatedRef.current ?? new Date().toISOString(),
+      };
+      if (!payload.scoreboard && payload.balls.length === 0) {
+        return;
+      }
+      try {
+        localStorage.setItem(cacheKey, JSON.stringify(payload));
+      } catch {
+        // Ignore storage quota errors
+      }
+    };
+
+    const scheduleCachePersist = (): void => {
+      if (persistTimer !== null) {
+        return;
+      }
+      persistTimer = window.setTimeout(() => {
+        persistTimer = null;
+        persistCacheNow();
+      }, CACHE_PERSIST_INTERVAL_MS);
+    };
+
+    const removeCachedMatch = (): void => {
+      if (persistTimer !== null) {
+        window.clearTimeout(persistTimer);
+        persistTimer = null;
+      }
+      try {
+        localStorage.removeItem(cacheKey);
+      } catch {
+        // Ignore storage errors
+      }
+    };
 
     const mergeChatMessages = (incoming: ChatItem[]): void => {
       const fresh: ChatItem[] = [];
@@ -159,6 +222,11 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
         if (!seenChatIdsRef.current.has(item.id)) {
           seenChatIdsRef.current.add(item.id);
           fresh.push(item);
+        }
+      }
+      if (seenChatIdsRef.current.size > 1000) {
+        for (const id of Array.from(seenChatIdsRef.current).slice(0, 500)) {
+          seenChatIdsRef.current.delete(id);
         }
       }
       if (fresh.length === 0) return;
@@ -169,81 +237,20 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
       );
     };
 
-    const loadChatHistory = async (): Promise<void> => {
-      try {
-        const res = await apiClient.getChatMessages(matchId);
-        if (cancelled) return;
-        mergeChatMessages(
-          res.messages.map((m) => ({
-            id: m.id,
-            name: m.name,
-            text: m.text,
-            time: m.time,
-          })),
-        );
-      } catch {
-        // Ignore transient chat history errors
-      }
-    };
-
-    const loadInitialMatch = async (): Promise<void> => {
-      try {
-        const [res, winRes, lbRes, chatRes, sumRes] = await Promise.all([
-          apiClient.getMatches(),
-          apiClient.getPredictionWindow(matchId).catch(() => ({ window: null })),
-          apiClient.getLeaderboard(matchId).catch(() => ({ leaderboard: [] })),
-          apiClient.getChatMessages(matchId).catch(() => ({ messages: [] })),
-          apiClient.getSummaries(matchId).catch(() => ({ summaries: [] })),
-        ]);
-        if (cancelled) return;
-        const found = res.matches.find((m) => m.id === matchId);
-        if (!found) {
-          setError(`Match "${matchId}" was not found.`);
-          setIsLoading(false);
-          return;
-        }
-        setMatch(found);
-        const serverSeq = Math.max(found.lastSeq, found.scoreboard.lastSeq);
-        if (lastSeqRef.current > serverSeq) {
-          // Server seq was reset (e.g., DB re-seed); discard stale cached seq and re-sync
-          lastSeqRef.current = 0;
-          seenSeqsRef.current.clear();
-          pendingCommentaryRef.current.clear();
-          setBalls([]);
-          setLastSeq(0);
-          setScoreboard(found.scoreboard);
-          try {
-            localStorage.removeItem(cacheKey);
-          } catch {
-            // Ignore storage errors
-          }
-          closeSocket();
-          clearRetryTimer();
-          attemptRef.current = 0;
-          connect();
-        } else {
-          setScoreboard((prev) => prev ?? found.scoreboard);
-        }
-        setPredictionWindow((prev) => prev ?? winRes.window);
-        setLeaderboard(lbRes.leaderboard);
-        setSummaries(sumRes.summaries);
-        mergeChatMessages(
-          chatRes.messages.map((m) => ({
-            id: m.id,
-            name: m.name,
-            text: m.text,
-            time: m.time,
-          })),
-        );
-        setIsLoading(false);
-      } catch (err) {
-        if (cancelled) return;
-        const msg =
-          err instanceof Error ? err.message : 'Failed to load match details';
-        setError(msg);
-        setIsLoading(false);
-      }
-    };
+    const mapChatRows = (
+      messages: Array<{
+        id: string;
+        name: string;
+        text: string;
+        time: string;
+      }>,
+    ): ChatItem[] =>
+      messages.map((m) => ({
+        id: m.id,
+        name: m.name,
+        text: m.text,
+        time: m.time,
+      }));
 
     const clearRetryTimer = (): void => {
       if (retryTimerRef.current !== null) {
@@ -264,6 +271,74 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
       }
     };
 
+    const loadInitialMatch = (): Promise<void> => {
+      if (matchLoadPromise) {
+        return matchLoadPromise;
+      }
+
+      const run = (async (): Promise<void> => {
+        try {
+          const [res, winRes, lbRes, chatRes, sumRes] = await Promise.all([
+            apiClient.getMatches(),
+            apiClient.getPredictionWindow(matchId).catch(() => ({ window: null })),
+            apiClient.getLeaderboard(matchId).catch(() => ({ leaderboard: [] })),
+            apiClient.getChatMessages(matchId).catch(() => ({ messages: [] })),
+            apiClient.getSummaries(matchId).catch(() => ({ summaries: [] })),
+          ]);
+          if (cancelled) return;
+          const found = res.matches.find((m) => m.id === matchId);
+          if (!found) {
+            setError(`Match "${matchId}" was not found.`);
+            setIsLoading(false);
+            return;
+          }
+          setMatch(found);
+          const serverSeq = Math.max(found.lastSeq, found.scoreboard.lastSeq);
+          if (lastSeqRef.current > serverSeq) {
+            // Server seq was reset (e.g., DB re-seed); discard stale cached
+            // seq and re-sync from a fresh snapshot.
+            lastSeqRef.current = 0;
+            pendingCommentaryRef.current.clear();
+            ballsRef.current = [];
+            setBalls([]);
+            setLastSeq(0);
+            scoreboardRef.current = found.scoreboard;
+            setScoreboard(found.scoreboard);
+            lastUpdatedRef.current = null;
+            setLastUpdatedAt(null);
+            removeCachedMatch();
+            closeSocket();
+            clearRetryTimer();
+            attemptRef.current = 0;
+            connect();
+          } else if (!scoreboardRef.current) {
+            scoreboardRef.current = found.scoreboard;
+            setScoreboard(found.scoreboard);
+          }
+          setPredictionWindow(winRes.window);
+          setLeaderboard(lbRes.leaderboard);
+          setSummaries(sumRes.summaries);
+          mergeChatMessages(mapChatRows(chatRes.messages));
+          setIsLoading(false);
+        } catch (err) {
+          if (cancelled) return;
+          const msg =
+            err instanceof Error ? err.message : 'Failed to load match details';
+          setError(msg);
+          setIsLoading(false);
+        }
+      })();
+
+      matchLoadPromise = run;
+      const clear = (): void => {
+        if (matchLoadPromise === run) {
+          matchLoadPromise = null;
+        }
+      };
+      void run.then(clear, clear);
+      return run;
+    };
+
     const connect = (): void => {
       if (cancelled || isUnmountedRef.current) return;
 
@@ -282,34 +357,50 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
 
       ws.onopen = () => {
         if (cancelled || wsRef.current !== ws) return;
-        const isReconnect = attemptRef.current > 0 || lastSeqRef.current > 0;
+        const shouldRefresh = attemptRef.current > 0;
         attemptRef.current = 0;
+        lastMessageAtRef.current = Date.now();
         setStatus('Live');
         setError(null);
         setIsLoading(false);
-        if (isReconnect) {
-          void loadChatHistory();
+        if (shouldRefresh) {
+          // Refresh match metadata, predictions, leaderboard, chat and
+          // summaries once the socket is healthy again.
+          void loadInitialMatch();
         }
       };
 
       ws.onmessage = (event: MessageEvent<string>) => {
         if (cancelled || wsRef.current !== ws) return;
+        lastMessageAtRef.current = Date.now();
         try {
-          const parsed = JSON.parse(event.data) as Partial<MatchWsEvent>;
+          const parsed = JSON.parse(event.data) as {
+            type?: string;
+          } & Record<string, unknown>;
+
+          if (parsed.type === 'heartbeat') {
+            return;
+          }
 
           if (parsed.type === 'prediction_window') {
-            const winEvent = parsed as { window?: PredictionWindow | null };
+            const winEvent = parsed as unknown as {
+              window?: PredictionWindow | null;
+            };
             setPredictionWindow(winEvent.window ?? null);
             return;
           }
 
           if (parsed.type === 'prediction_result') {
-            setLatestPredictionResult(parsed as PredictionResultWsMessage);
+            setLatestPredictionResult(
+              parsed as unknown as PredictionResultWsMessage,
+            );
             return;
           }
 
           if (parsed.type === 'leaderboard') {
-            const lbEvent = parsed as { leaderboard?: LeaderboardEntry[] };
+            const lbEvent = parsed as unknown as {
+              leaderboard?: LeaderboardEntry[];
+            };
             if (Array.isArray(lbEvent.leaderboard)) {
               setLeaderboard(lbEvent.leaderboard);
             }
@@ -317,7 +408,7 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
           }
 
           if (parsed.type === 'chat') {
-            const chatEvent = parsed as ChatWsMessage;
+            const chatEvent = parsed as unknown as ChatWsMessage;
             mergeChatMessages([
               {
                 id: chatEvent.id,
@@ -330,25 +421,26 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
           }
 
           if (parsed.type === 'innings_summary') {
-            const summary = parsed.summary;
+            const summary = parsed.summary as InningsSummaryDto | undefined;
             if (summary) {
               setSummaries((prev) => {
                 const filtered = prev.filter(
                   (s) =>
-                    s.cycle === summary.cycle &&
                     !(
                       s.cycle === summary.cycle &&
                       s.innings === summary.innings
                     ),
                 );
-                return [...filtered, summary];
+                return [...filtered, summary].sort(
+                  (a, b) => a.cycle - b.cycle || a.innings - b.innings,
+                );
               });
             }
             return;
           }
 
           if (parsed.type === 'commentary') {
-            const commEvent = parsed as CommentaryWsMessage;
+            const commEvent = parsed as unknown as CommentaryWsMessage;
             if (
               typeof commEvent.seq === 'number' &&
               typeof commEvent.text === 'string'
@@ -360,13 +452,15 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
                   pendingCommentaryRef.current.delete(firstKey);
                 }
               }
-              setBalls((prev) =>
-                prev.map((b) =>
+              if (ballsRef.current.some((b) => b.seq === commEvent.seq)) {
+                ballsRef.current = ballsRef.current.map((b) =>
                   b.seq === commEvent.seq
                     ? { ...b, commentary: commEvent.text }
                     : b,
-                ),
-              );
+                );
+                setBalls(ballsRef.current);
+                scheduleCachePersist();
+              }
             }
             return;
           }
@@ -374,7 +468,7 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
           if (parsed.type !== 'ball' || typeof parsed.seq !== 'number') {
             return;
           }
-          const rawBall = parsed as BallWsMessage;
+          const rawBall = parsed as unknown as BallWsMessage;
           const bufferedComm = pendingCommentaryRef.current.get(rawBall.seq);
           if (bufferedComm !== undefined) {
             pendingCommentaryRef.current.delete(rawBall.seq);
@@ -384,42 +478,22 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
               ? { ...rawBall, commentary: bufferedComm }
               : rawBall;
 
-          if (seenSeqsRef.current.has(ball.seq)) {
+          if (ball.seq <= lastSeqRef.current) {
             return;
           }
-          seenSeqsRef.current.add(ball.seq);
-
-          if (ball.seq > lastSeqRef.current) {
-            lastSeqRef.current = ball.seq;
-            setLastSeq(ball.seq);
-            setScoreboard(ball.scoreboard);
-            const nowIso = new Date().toISOString();
-            setLastUpdatedAt(nowIso);
-            setBalls((prev) => {
-              const next = [ball, ...prev]
-                .sort((a, b) => b.seq - a.seq)
-                .slice(0, MAX_STORED_BALLS);
-              try {
-                localStorage.setItem(
-                  cacheKey,
-                  JSON.stringify({
-                    scoreboard: ball.scoreboard,
-                    balls: next.slice(0, 40),
-                    lastSeq: ball.seq,
-                    updatedAt: nowIso,
-                  }),
-                );
-              } catch {
-                // Ignore storage quota errors
-              }
-              return next;
-            });
-          } else {
-            setBalls((prev) => {
-              const next = [ball, ...prev].sort((a, b) => b.seq - a.seq);
-              return next.slice(0, MAX_STORED_BALLS);
-            });
-          }
+          lastSeqRef.current = ball.seq;
+          setLastSeq(ball.seq);
+          scoreboardRef.current = ball.scoreboard;
+          setScoreboard(ball.scoreboard);
+          const nowIso = new Date().toISOString();
+          lastUpdatedRef.current = nowIso;
+          setLastUpdatedAt(nowIso);
+          const next = [ball, ...ballsRef.current]
+            .sort((a, b) => b.seq - a.seq)
+            .slice(0, MAX_STORED_BALLS);
+          ballsRef.current = next;
+          setBalls(next);
+          scheduleCachePersist();
 
           const note = buildAnnouncement(ball);
           if (note) {
@@ -438,8 +512,33 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
         if (cancelled || wsRef.current !== ws) return;
         wsRef.current = null;
 
-        if (ev.code === 4004) {
-          setError(`Match "${matchId}" was not found.`);
+        if (ev.code === STALE_SINCE_CLOSE_CODE) {
+          // Our cursor is ahead of the server (e.g. database reset). Drop the
+          // stale local state and resync from a fresh snapshot.
+          lastSeqRef.current = 0;
+          pendingCommentaryRef.current.clear();
+          ballsRef.current = [];
+          setBalls([]);
+          setLastSeq(0);
+          scoreboardRef.current = null;
+          setScoreboard(null);
+          lastUpdatedRef.current = null;
+          setLastUpdatedAt(null);
+          removeCachedMatch();
+          attemptRef.current = 0;
+          clearRetryTimer();
+          setIsLoading(true);
+          connect();
+          void loadInitialMatch();
+          return;
+        }
+
+        if (FATAL_CLOSE_CODES.has(ev.code)) {
+          setError(
+            ev.code === 4004
+              ? `Match "${matchId}" was not found.`
+              : 'Unable to connect to live updates for this match.',
+          );
           setStatus('Offline');
           return;
         }
@@ -450,30 +549,41 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
         }
 
         setStatus('Reconnecting');
-        const expDelay = Math.min(
-          MAX_BACKOFF_MS,
-          BASE_BACKOFF_MS * Math.pow(2, attemptRef.current),
-        );
-        const jitter = Math.floor(Math.random() * 300);
+        if (typeof document !== 'undefined' && document.hidden) {
+          // Avoid reconnect churn for background tabs; visibilitychange will
+          // reconnect immediately when the tab becomes active again.
+          return;
+        }
+        const delay = computeReconnectDelay(attemptRef.current);
         attemptRef.current += 1;
 
         clearRetryTimer();
         retryTimerRef.current = window.setTimeout(() => {
+          retryTimerRef.current = null;
           connect();
-    void loadInitialMatch();
-        }, expDelay + jitter);
+        }, delay);
       };
     };
 
     connect();
     void loadInitialMatch();
 
+    const watchdogTimer = window.setInterval(() => {
+      if (cancelled) return;
+      const ws = wsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      if (Date.now() - lastMessageAtRef.current > HEARTBEAT_STALE_MS) {
+        // Half-open socket (e.g. mobile network switch): force reconnect.
+        ws.close();
+      }
+    }, WATCHDOG_INTERVAL_MS);
+
     const handleOnline = (): void => {
       if (cancelled) return;
       attemptRef.current = 0;
       clearRetryTimer();
       connect();
-    void loadInitialMatch();
+      void loadInitialMatch();
     };
 
     const handleOffline = (): void => {
@@ -491,7 +601,7 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
           attemptRef.current = 0;
           clearRetryTimer();
           connect();
-    void loadInitialMatch();
+          void loadInitialMatch();
         }
       }
     };
@@ -503,7 +613,13 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
     return () => {
       cancelled = true;
       isUnmountedRef.current = true;
+      window.clearInterval(watchdogTimer);
       clearRetryTimer();
+      if (persistTimer !== null) {
+        window.clearTimeout(persistTimer);
+        persistTimer = null;
+      }
+      persistCacheNow();
       closeSocket();
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);

@@ -70,43 +70,85 @@ class InMemorySlidingWindow {
 }
 
 class SlidingWindowRateLimiter {
+  private static readonly RETRY_COOLDOWN_MS = 30_000;
+
   private redis: Redis | null = null;
   private redisAvailable = false;
-  private connectAttempted = false;
+  private nextConnectAttemptAt = 0;
+  private connecting: Promise<Redis | null> | null = null;
   private readonly fallback = new InMemorySlidingWindow();
 
   private async ensureRedis(): Promise<Redis | null> {
-    if (this.redisAvailable && this.redis) {
+    if (
+      this.redis &&
+      this.redisAvailable &&
+      this.redis.status === 'ready'
+    ) {
       return this.redis;
     }
-    if (this.connectAttempted) {
+    if (this.connecting) {
+      return this.connecting;
+    }
+    const now = Date.now();
+    if (now < this.nextConnectAttemptAt) {
       return null;
     }
-    this.connectAttempted = true;
+    this.nextConnectAttemptAt = now + SlidingWindowRateLimiter.RETRY_COOLDOWN_MS;
 
-    const env = getEnv();
-    const client = new Redis(env.REDIS_URL, {
-      lazyConnect: true,
-      enableOfflineQueue: false,
-      maxRetriesPerRequest: 1,
-      connectTimeout: 500,
-      retryStrategy: () => null,
-    });
+    const attempt = (async (): Promise<Redis | null> => {
+      if (!this.redis) {
+        const env = getEnv();
+        const client = new Redis(env.REDIS_URL, {
+          lazyConnect: true,
+          enableOfflineQueue: false,
+          maxRetriesPerRequest: 1,
+          connectTimeout: 500,
+          retryStrategy: () => null,
+        });
+        client.on('error', () => {
+          this.redisAvailable = false;
+        });
+        client.on('ready', () => {
+          this.redisAvailable = true;
+        });
+        client.on('end', () => {
+          this.redisAvailable = false;
+          if (this.redis === client) {
+            this.redis = null;
+          }
+        });
+        this.redis = client;
+      }
 
-    client.on('error', () => {
-      this.redisAvailable = false;
-    });
+      const client = this.redis;
+      try {
+        if (client.status === 'wait' || client.status === 'end') {
+          await client.connect();
+        }
+        await client.ping();
+        this.redisAvailable = true;
+        return client;
+      } catch {
+        if (this.redis === client) {
+          this.redis = null;
+        }
+        this.redisAvailable = false;
+        try {
+          client.disconnect();
+        } catch {
+          // Ignore disconnect errors; the fallback limiter handles requests.
+        }
+        return null;
+      }
+    })();
 
+    this.connecting = attempt;
     try {
-      await client.connect();
-      await client.ping();
-      this.redis = client;
-      this.redisAvailable = true;
-      return client;
-    } catch {
-      client.disconnect();
-      this.redisAvailable = false;
-      return null;
+      return await attempt;
+    } finally {
+      if (this.connecting === attempt) {
+        this.connecting = null;
+      }
     }
   }
 
@@ -153,10 +195,14 @@ class SlidingWindowRateLimiter {
 
   public async close(): Promise<void> {
     if (this.redis) {
-      await this.redis.quit().catch(() => undefined);
+      const client = this.redis;
       this.redis = null;
       this.redisAvailable = false;
+      await client.quit().catch(() => {
+        client.disconnect();
+      });
     }
+    this.nextConnectAttemptAt = 0;
   }
 }
 

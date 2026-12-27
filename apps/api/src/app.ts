@@ -6,7 +6,7 @@ import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import { getEnv } from './config/env.js';
-import { errorHandler, notFoundHandler } from './lib/errors.js';
+import { ForbiddenError, errorHandler, notFoundHandler } from './lib/errors.js';
 import { isOriginAllowed, parseAllowedOrigins } from './lib/origins.js';
 import { createAskRouter } from './routes/ask.js';
 import { createAuthRouter } from './routes/auth.js';
@@ -57,6 +57,12 @@ export function createApp(): Express {
   );
   app.use(compression());
 
+  // Live API responses must never be cached by browsers or proxies.
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+
   if (env.NODE_ENV === 'production') {
     app.use('/api', (req, res, next) => {
       const start = Date.now();
@@ -87,7 +93,7 @@ export function createApp(): Express {
           callback(null, true);
           return;
         }
-        callback(new Error(`Origin not allowed by CORS: ${String(origin)}`));
+        callback(new ForbiddenError('Origin not allowed'));
       },
       credentials: true,
     }),

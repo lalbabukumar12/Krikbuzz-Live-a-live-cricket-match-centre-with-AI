@@ -15,7 +15,7 @@ Real-time AI-powered cricket match centre built as a strict TypeScript monorepo.
 - **Grounded "Ask the Match" (`M6b`, Voice Bonus)**: Stats computed strictly in PostgreSQL/TypeScript from stored balls; LLM (with keyword fallback) maps questions to validated intents. Refuses predictions/weather/unknown facts without inventing numbers. Supports Web Speech API (`en-IN` / `hi-IN`).
 - **Horizontally Scaled WS Hub (`G1`)**: Redis Pub/Sub fan-out across multiple API instances behind Nginx (no sticky sessions required), Redis leader lock for singleton simulator/workers, and DB gap recovery if Pub/Sub drops a message.
 - **AI Innings Summary (`G2`)**: Fact-checked 3-highlight summary generated once per completed innings.
-- **PWA & Web Push (Bonus)**: Service worker offline shell + `localStorage` scorecard fallback + opt-in VAPID Web Push wicket alerts with per-subscription cooldown.
+- **PWA & Web Push (Bonus)**: Service worker offline shell + throttled `localStorage` scorecard and match-list fallbacks + opt-in VAPID Web Push wicket alerts with per-subscription cooldown.
 
 ---
 
@@ -124,6 +124,7 @@ Open `http://localhost` (Nginx proxies `/api` and `/ws` across `api-1` and `api-
 
 ### REST Endpoints
 - `GET /api/health` → `{ "status": "ok" }`
+- `GET /api/health/ready` → `200 { "status": "ready" }` when PostgreSQL responds, otherwise `503` (dependency-free liveness stays at `/api/health`)
 - `POST /api/auth/signup` `{ email, password, name }` → `201` `{ token, user }` (always creates `fan`)
 - `POST /api/auth/login` `{ email, password }` → `200` `{ token, user }`
 - `GET /api/matches` → `{ matches }` (includes live `scoreboard`)
@@ -138,10 +139,11 @@ Open `http://localhost` (Nginx proxies `/api` and `/ws` across `api-1` and `api-
 - `GET /api/push/vapid-public-key`, `POST /api/push/subscribe`, `POST /api/push/unsubscribe`
 
 ### WebSocket `/ws?matchId=<id>&since=<seq>`
-- Anonymous read-only connections allowed; invalid `matchId` or `since` closes with `4000`/`4004`.
-- `since` omitted: sends recent balls of current innings + live events.
+- Anonymous read-only connections allowed; invalid `matchId` or `since` closes with `4000`/`4001`/`4004`. A cursor ahead of the server (e.g. after a DB reset) closes with `4009` so clients resync from scratch.
+- `since` omitted: sends recent balls of current innings + live events (served from a per-room snapshot cache shared by concurrent connecting clients).
 - `since` provided (including `0`): sends every stored ball with `seq > since` in order, then live events without gaps/duplicates.
-- Message types: `ball` (with monotonic `seq`), `commentary`, `chat`, `prediction_window`, `prediction_result`, `leaderboard`, `innings_summary`.
+- Message types: `ball` (with monotonic `seq`), `commentary`, `chat`, `prediction_window`, `prediction_result`, `leaderboard`, `innings_summary`, plus lightweight `heartbeat` frames used by clients to detect half-open connections.
+- Catch-up buffers are bounded per client (`256` events) and per room (`512` pending events); slow consumers are closed with `4008` and recover through `since` on reconnect.
 
 ---
 
@@ -152,15 +154,16 @@ Open `http://localhost` (Nginx proxies `/api` and `/ws` across `api-1` and `api-
 3. **Race-Safe Prediction Locking**: Predictions are checked and inserted inside a serializable/atomic database flow against the current match state (`over` not yet started) and enforced by a unique `(userId, matchId, cycle, innings, over)` constraint.
 4. **Grounded AI Answers**: All cricket metrics (batters, bowlers, partnerships, fall of wickets, extras, overs, run rates) are computed deterministically in TypeScript from PostgreSQL rows. The LLM is restricted to intent/parameter classification (with a keyword fallback) and template formatting.
 5. **Bounded Forever-Loop Storage**: When the demo advances to a new cycle, balls and predictions older than `MAX_RETAINED_CYCLES` (default `5`) are pruned asynchronously while `Match.lastSeq` remains strictly monotonic.
+6. **Cached Catch-Up & Resilient Broadcasts**: Each WS room caches the current-innings snapshot and coalesces concurrent identical DB catch-up reads, so large connection storms don't stampede PostgreSQL. Simulator state rebuilds are coalesced per match. Redis/LLM publish failures are logged and never fail durable writes: hubs recover missed balls from PostgreSQL, and clients re-sync over REST on reconnect. The dashboard caches its last match list for offline rendering and refreshes in the background; the match centre persists its scorecard off a throttled write path and bounds in-memory buffers.
 
 ---
 
 ## Verification & Load Test Results
 
-- **Unit & Integration Suite (`npm run test`)**: **44/44** tests passing across 12 suites (auth, scoring engine, simulator recovery/concurrency, WebSocket catch-up, predictions/locking, moderated chat & rate limits, commentary worker, Ask the Match, 2-instance scaling & failover, innings summary, Web Push).
+- **Unit & Integration Suite (`npm run test`)**: **46/46** API tests passing across 12 suites (auth, scoring engine, simulator recovery/concurrency, WebSocket catch-up & stale-cursor resync, predictions/locking, moderated chat & rate limits, commentary worker, Ask the Match, 2-instance scaling & failover, innings summary, Web Push) plus **6/6** web dashboard/reconnect tests.
 - **1,000-Client WebSocket Load Test (`npx tsx scripts/load-test.ts`)**:
-  - Delivered: **5,000 / 5,000** messages
-  - Latency: **p50 = 49.00ms**, **p95 = 86.14ms**, **max = 90.81ms** (target `< 1000ms`)
+  - Delivered: **5,000 / 5,000** ball frames (the script now filters non-ball frames)
+  - Latency: **p50 = 41.81ms**, **p95 = 102.62ms**, **max = 111.06ms** (target `< 1000ms`)
 - **Black-Box Contract Suite (`npx tsx scripts/contract-test.ts`)**: All contract endpoints verified end-to-end (live WS delivery latency `26ms`).
 
 ---

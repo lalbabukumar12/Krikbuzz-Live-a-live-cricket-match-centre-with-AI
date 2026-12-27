@@ -11,7 +11,7 @@ import {
   type InningsStats,
 } from '../engine/stats.js';
 import { prisma } from '../lib/prisma.js';
-import { ballPubSub, type BallPubSub } from '../lib/pubsub.js';
+import { ballPubSub, safePublishEvent, type BallPubSub } from '../lib/pubsub.js';
 import { getLLMProvider, type LLMProvider } from '../llm/index.js';
 
 export interface InningsSummaryFacts {
@@ -360,7 +360,7 @@ export async function generateInningsSummaryIfNeeded(params: {
   });
 
   const pubSub = params.pubSub ?? ballPubSub;
-  await pubSub.publishEvent({
+  await safePublishEvent(pubSub, {
     type: 'innings_summary',
     matchId: params.matchId,
     summary: finalSummary,

@@ -1,4 +1,5 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import { Prisma } from '@prisma/client';
 import { ZodError } from 'zod';
 
 class AppError extends Error {
@@ -76,8 +77,13 @@ export function errorHandler(
   err: unknown,
   _req: Request,
   res: Response,
-  _next: NextFunction,
+  next: NextFunction,
 ): void {
+  if (res.headersSent) {
+    next(err);
+    return;
+  }
+
   if (err instanceof ZodError) {
     res.status(400).json({
       error: 'Validation failed',
@@ -93,6 +99,35 @@ export function errorHandler(
       code: err.code,
       ...(err.details !== undefined ? { details: err.details } : {}),
     });
+    return;
+  }
+
+  if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    if (err.code === 'P2025') {
+      res.status(404).json({ error: 'Resource not found', code: 'NOT_FOUND' });
+      return;
+    }
+    if (err.code === 'P2002') {
+      res.status(409).json({ error: 'Resource already exists', code: 'CONFLICT' });
+      return;
+    }
+  }
+
+  const maybeBodyError = err as {
+    type?: string;
+    status?: number;
+    statusCode?: number;
+  };
+  if (maybeBodyError.type === 'entity.too.large') {
+    res.status(413).json({ error: 'Request body too large', code: 'PAYLOAD_TOO_LARGE' });
+    return;
+  }
+  if (
+    err instanceof SyntaxError &&
+    typeof maybeBodyError.status === 'number' &&
+    maybeBodyError.status === 400
+  ) {
+    res.status(400).json({ error: 'Invalid JSON body', code: 'INVALID_JSON' });
     return;
   }
 

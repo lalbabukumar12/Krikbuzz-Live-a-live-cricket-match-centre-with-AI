@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom';
 import { useLiveDashboard } from '../hooks/useLiveDashboard';
 
 export function MatchesPage() {
-  const { matches, status, isLoading, error, retry } = useLiveDashboard();
+  const { matches, status, isLoading, isRefreshing, error, retry } =
+    useLiveDashboard();
+  const showSkeleton = isLoading && matches.length === 0;
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-6">
@@ -37,15 +39,37 @@ export function MatchesPage() {
           <button
             type="button"
             onClick={retry}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            disabled={isRefreshing}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-800 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Refresh</span>
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            <span>{isRefreshing ? 'Refreshing' : 'Refresh'}</span>
           </button>
         </div>
       </div>
 
-      {isLoading ? (
+      {error && matches.length > 0 && (
+        <div
+          role="alert"
+          className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+        >
+          <span>
+            Showing cached scores. {error}
+          </span>
+          <button
+            type="button"
+            onClick={retry}
+            className="rounded-md border border-amber-400/50 px-2.5 py-1 font-semibold text-amber-100 hover:bg-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {showSkeleton ? (
         <div className="grid gap-4 md:grid-cols-2" aria-busy="true" aria-label="Loading matches">
           {[1, 2].map((item) => (
             <div
@@ -58,7 +82,7 @@ export function MatchesPage() {
             </div>
           ))}
         </div>
-      ) : error ? (
+      ) : error && matches.length === 0 ? (
         <div
           role="alert"
           className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-6 text-center"

@@ -1,9 +1,10 @@
 import type { BallWsMessage, MatchDto } from '@krikbuzz/shared';
 import type { ConnectionStatus } from '../hooks/useLiveMatch';
+import { computeReconnectDelay } from './reconnect';
 import { buildMatchWsUrl } from './wsUrl';
 
-const BASE_BACKOFF_MS = 500;
-const MAX_BACKOFF_MS = 15_000;
+const FATAL_CLOSE_CODES = new Set([4000, 4001, 4004]);
+const STALE_SINCE_CLOSE_CODE = 4009;
 
 export function applyBallToMatches(
   matches: MatchDto[],
@@ -37,6 +38,42 @@ export function applyBallToMatches(
   return next;
 }
 
+/**
+ * Merges a REST snapshot into live state without letting a slightly stale
+ * response overwrite newer scoreboard data already received over WebSocket.
+ */
+const MAX_STALE_SERVER_SEQ_LAG = 2;
+
+export function mergeMatchesWithServer(
+  previous: MatchDto[],
+  fresh: MatchDto[],
+): MatchDto[] {
+  const previousById = new Map(previous.map((match) => [match.id, match]));
+  return fresh.map((match) => {
+    const existing = previousById.get(match.id);
+    if (!existing) {
+      return match;
+    }
+    const existingSeq = Math.max(existing.lastSeq, existing.scoreboard.lastSeq);
+    const freshSeq = Math.max(match.lastSeq, match.scoreboard.lastSeq);
+    if (
+      existingSeq > freshSeq &&
+      existingSeq - freshSeq <= MAX_STALE_SERVER_SEQ_LAG
+    ) {
+      // Only a small lag (REST snapshot racing a live frame): keep live data.
+      return {
+        ...match,
+        lastSeq: existing.lastSeq,
+        currentCycle: existing.currentCycle,
+        currentInnings: existing.currentInnings,
+        scoreboard: existing.scoreboard,
+      };
+    }
+    // A large backwards jump means the server reset; trust the fresh snapshot.
+    return match;
+  });
+}
+
 export interface WsLike {
   readyState: number;
   onopen: ((ev: unknown) => void) | null;
@@ -54,10 +91,19 @@ export interface DashboardStreamOptions {
   isOnline?: () => boolean;
   onBall: (ball: BallWsMessage) => void;
   onStatusChange?: (status: ConnectionStatus) => void;
+  onFatalError?: (code: number) => void;
 }
 
 function defaultBuildUrl(matchId: string, since: number): string {
   return buildMatchWsUrl(matchId, since > 0 ? since : null);
+}
+
+function getCloseCode(ev: unknown): number | null {
+  if (typeof ev === 'object' && ev !== null && 'code' in ev) {
+    const code = (ev as { code?: unknown }).code;
+    return typeof code === 'number' ? code : null;
+  }
+  return null;
 }
 
 export class DashboardMatchStream {
@@ -68,10 +114,12 @@ export class DashboardMatchStream {
   private readonly isOnline: () => boolean;
   private readonly onBall: (ball: BallWsMessage) => void;
   private readonly onStatusChange?: (status: ConnectionStatus) => void;
+  private readonly onFatalError?: (code: number) => void;
 
   private ws: WsLike | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private attempt = 0;
+  private gapRecoveryAttempted = false;
   private disposed = false;
 
   constructor(options: DashboardStreamOptions) {
@@ -86,6 +134,7 @@ export class DashboardMatchStream {
       (() => (typeof navigator === 'undefined' ? true : navigator.onLine));
     this.onBall = options.onBall;
     this.onStatusChange = options.onStatusChange;
+    this.onFatalError = options.onFatalError;
   }
 
   public start(): void {
@@ -113,6 +162,35 @@ export class DashboardMatchStream {
     this.onStatusChange?.('Offline');
   }
 
+  /**
+   * Aligns the stream cursor with a fresh REST snapshot. If the server's
+   * sequence went backwards (database reset/reseed), the stream reconnects
+   * from scratch instead of waiting forever for a higher seq.
+   */
+  public syncServerSeq(seq: number): void {
+    if (this.disposed || seq <= 0 || seq === this.lastSeq) return;
+    if (seq > this.lastSeq) {
+      this.lastSeq = seq;
+      this.gapRecoveryAttempted = false;
+      return;
+    }
+    this.lastSeq = 0;
+    this.gapRecoveryAttempted = false;
+    this.attempt = 0;
+    this.clearReconnectTimer();
+    this.closeSocket();
+    if (this.isOnline()) {
+      this.onStatusChange?.('Reconnecting');
+      this.scheduleReconnect(0);
+    } else {
+      this.onStatusChange?.('Offline');
+    }
+  }
+
+  public getLastSeq(): number {
+    return this.lastSeq;
+  }
+
   public dispose(): void {
     this.disposed = true;
     this.clearReconnectTimer();
@@ -124,6 +202,22 @@ export class DashboardMatchStream {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+  }
+
+  private scheduleReconnect(delayMs: number): void {
+    if (this.disposed) return;
+    this.clearReconnectTimer();
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connect();
+    }, delayMs);
+  }
+
+  private triggerCatchUp(): void {
+    this.clearReconnectTimer();
+    this.closeSocket();
+    this.onStatusChange?.('Reconnecting');
+    this.scheduleReconnect(25);
   }
 
   private closeSocket(): void {
@@ -167,14 +261,25 @@ export class DashboardMatchStream {
         const text =
           typeof event.data === 'string' ? event.data : String(event.data);
         const parsed = JSON.parse(text) as { type?: string; seq?: number };
-        if (
-          parsed.type === 'ball' &&
-          typeof parsed.seq === 'number' &&
-          parsed.seq > this.lastSeq
-        ) {
-          this.lastSeq = parsed.seq;
-          this.onBall(parsed as BallWsMessage);
+        if (parsed.type !== 'ball' || typeof parsed.seq !== 'number') {
+          return;
         }
+        if (parsed.seq <= this.lastSeq) {
+          return;
+        }
+        if (parsed.seq > this.lastSeq + 1) {
+          if (!this.gapRecoveryAttempted) {
+            // A live frame skipped at least one seq. Reconnect with `since`
+            // so the hub replays the durable PostgreSQL log in order.
+            this.gapRecoveryAttempted = true;
+            this.triggerCatchUp();
+            return;
+          }
+          // Retention may have pruned the missing seqs; accept the jump.
+        }
+        this.gapRecoveryAttempted = false;
+        this.lastSeq = parsed.seq;
+        this.onBall(parsed as BallWsMessage);
       } catch {
         // Ignore malformed frames
       }
@@ -188,21 +293,33 @@ export class DashboardMatchStream {
       }
     };
 
-    socket.onclose = () => {
+    socket.onclose = (ev) => {
       if (this.disposed || this.ws !== socket) return;
       this.ws = null;
+      const code = getCloseCode(ev);
+
+      if (code === STALE_SINCE_CLOSE_CODE) {
+        this.lastSeq = 0;
+        this.gapRecoveryAttempted = false;
+        this.onStatusChange?.('Reconnecting');
+        this.scheduleReconnect(0);
+        return;
+      }
+
+      if (code !== null && FATAL_CLOSE_CODES.has(code)) {
+        this.onStatusChange?.('Offline');
+        this.onFatalError?.(code);
+        return;
+      }
+
       if (!this.isOnline()) {
         this.onStatusChange?.('Offline');
         return;
       }
       this.onStatusChange?.('Reconnecting');
-      const exp = Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * 2 ** this.attempt);
-      const jitter = Math.floor(Math.random() * 250);
+      const delay = computeReconnectDelay(this.attempt);
       this.attempt += 1;
-      this.clearReconnectTimer();
-      this.reconnectTimer = setTimeout(() => {
-        this.connect();
-      }, exp + jitter);
+      this.scheduleReconnect(delay);
     };
   }
 }

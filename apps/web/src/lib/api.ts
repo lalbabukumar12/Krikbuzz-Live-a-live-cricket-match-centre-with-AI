@@ -35,6 +35,15 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): voi
   unauthorizedHandler = handler;
 }
 
+const DEFAULT_TIMEOUT_MS = 12_000;
+const RETRY_BASE_DELAY_MS = 250;
+
+interface RequestOptions extends RequestInit {
+  skipAuth?: boolean;
+  timeoutMs?: number;
+  retries?: number;
+}
+
 function getStoredToken(): string | null {
   try {
     return localStorage.getItem('krikbuzz_token');
@@ -43,30 +52,86 @@ function getStoredToken(): string | null {
   }
 }
 
-async function requestJson<T>(
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function isOffline(): boolean {
+  return typeof navigator !== 'undefined' && !navigator.onLine;
+}
+
+function isRetriableError(err: unknown): boolean {
+  if (!(err instanceof ApiError)) {
+    return true;
+  }
+  return err.status === 0 || err.status === 408 || err.status >= 500;
+}
+
+async function requestOnce<T>(
   path: string,
-  options: RequestInit & { skipAuth?: boolean } = {},
+  options: RequestOptions,
+  token: string | null,
 ): Promise<T> {
-  const { skipAuth = false, headers: customHeaders, ...init } = options;
+  const {
+    skipAuth: _skipAuth,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    retries: _retries,
+    headers: customHeaders,
+    ...init
+  } = options;
   const headers = new Headers(customHeaders);
 
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-
-  const token = skipAuth ? null : getStoredToken();
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const response = await fetch(path, {
-    ...init,
-    headers,
-  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => {
+    controller.abort();
+  }, timeoutMs);
+
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      cache: 'no-store',
+      ...init,
+      headers,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new ApiError(
+        408,
+        'Request timed out. Please try again.',
+        'TIMEOUT',
+      );
+    }
+    throw new ApiError(
+      0,
+      isOffline()
+        ? 'You appear to be offline.'
+        : 'Network request failed. Check your connection and try again.',
+      'NETWORK_ERROR',
+    );
+  } finally {
+    clearTimeout(timeout);
+  }
 
   const contentType = response.headers.get('content-type') ?? '';
   const isJson = contentType.includes('application/json');
-  const body = isJson ? ((await response.json()) as unknown) : null;
+  let body: unknown = null;
+  if (isJson) {
+    try {
+      body = (await response.json()) as unknown;
+    } catch {
+      body = null;
+    }
+  }
 
   if (!response.ok) {
     const errObj =
@@ -84,6 +149,31 @@ async function requestJson<T>(
   }
 
   return body as T;
+}
+
+async function requestJson<T>(
+  path: string,
+  options: RequestOptions = {},
+): Promise<T> {
+  const { skipAuth = false, retries } = options;
+  const method = (options.method ?? 'GET').toUpperCase();
+  const maxRetries =
+    retries ?? (method === 'GET' ? 1 : 0);
+  const token = skipAuth ? null : getStoredToken();
+
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    try {
+      return await requestOnce<T>(path, options, token);
+    } catch (err) {
+      lastError = err;
+      if (attempt >= maxRetries || !isRetriableError(err)) {
+        throw err;
+      }
+      await delay(RETRY_BASE_DELAY_MS * (attempt + 1));
+    }
+  }
+  throw lastError;
 }
 
 export const apiClient = {

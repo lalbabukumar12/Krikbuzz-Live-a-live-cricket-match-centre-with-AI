@@ -12,11 +12,14 @@ export const WS_CLOSE_CODES = {
   INVALID_SINCE: 4001,
   UNKNOWN_MATCH: 4004,
   SLOW_CLIENT: 4008,
+  STALE_SINCE: 4009,
 } as const;
 
 const DEFAULT_RECENT_INNINGS_BALLS = 24;
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000;
 const DEFAULT_MAX_BUFFERED_AMOUNT = 64 * 1024;
+const DEFAULT_MAX_CLIENT_BUFFERED_EVENTS = 256;
+const DEFAULT_MAX_ROOM_PENDING_EVENTS = 512;
 
 interface BufferedBall {
   seq: number;
@@ -33,12 +36,25 @@ interface ClientContext {
   closed: boolean;
 }
 
+interface MatchMeta {
+  id: string;
+  currentCycle: number;
+  currentInnings: number;
+  lastSeq: number;
+}
+
 interface MatchRoom {
   clients: Set<ClientContext>;
   unsubscribe: () => void;
   lastDispatchedSeq: number;
   isRecoveringGap: boolean;
   pendingBallEvents: BallWsMessage[];
+  meta: MatchMeta | null;
+  metaPromise: Promise<MatchMeta | null> | null;
+  recentBalls: BallWsMessage[] | null;
+  recentPendingBalls: BallWsMessage[];
+  recentLoadPromise: Promise<BallWsMessage[]> | null;
+  catchupLoads: Map<number, Promise<BallWsMessage[]>>;
 }
 
 export interface WebSocketHubOptions {
@@ -46,6 +62,8 @@ export interface WebSocketHubOptions {
   recentInningsBalls?: number;
   heartbeatIntervalMs?: number;
   maxBufferedAmount?: number;
+  maxClientBufferedEvents?: number;
+  maxRoomPendingEvents?: number;
 }
 
 export interface WebSocketHub {
@@ -89,6 +107,10 @@ export function attachWebSocketHub(
     options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
   const maxBufferedAmount =
     options.maxBufferedAmount ?? DEFAULT_MAX_BUFFERED_AMOUNT;
+  const maxClientBufferedEvents =
+    options.maxClientBufferedEvents ?? DEFAULT_MAX_CLIENT_BUFFERED_EVENTS;
+  const maxRoomPendingEvents =
+    options.maxRoomPendingEvents ?? DEFAULT_MAX_ROOM_PENDING_EVENTS;
 
   const allowedOrigins = parseAllowedOrigins(getEnv().CORS_ORIGIN);
   const wss = new WebSocketServer({
@@ -132,7 +154,75 @@ export function attachWebSocketHub(
     }
   };
 
+  const recordRecentBall = (room: MatchRoom, ball: BallWsMessage): void => {
+    if (room.recentBalls === null) {
+      // Only track live balls while a DB seed is in flight; otherwise leave
+      // the cache unseeded so the next snapshot query can load full history.
+      if (room.recentLoadPromise) {
+        if (!room.recentPendingBalls.some((b) => b.seq === ball.seq)) {
+          room.recentPendingBalls.push(ball);
+          if (room.recentPendingBalls.length > recentLimit) {
+            room.recentPendingBalls.splice(
+              0,
+              room.recentPendingBalls.length - recentLimit,
+            );
+          }
+        }
+      }
+    } else {
+      const last = room.recentBalls[room.recentBalls.length - 1];
+      if (!last || last.cycle !== ball.cycle || last.innings !== ball.innings) {
+        room.recentBalls = [ball];
+      } else if (!room.recentBalls.some((b) => b.seq === ball.seq)) {
+        room.recentBalls.push(ball);
+      }
+      if (room.recentBalls.length > recentLimit) {
+        room.recentBalls.splice(0, room.recentBalls.length - recentLimit);
+      }
+    }
+    if (room.meta) {
+      room.meta = {
+        ...room.meta,
+        currentCycle: ball.cycle,
+        currentInnings: ball.innings,
+        lastSeq: Math.max(room.meta.lastSeq, ball.seq),
+      };
+    }
+  };
+
+  const mergeRecentBalls = (
+    room: MatchRoom,
+    rows: BallWsMessage[],
+  ): BallWsMessage[] => {
+    const bySeq = new Map<number, BallWsMessage>();
+    for (const ball of room.recentBalls ?? []) {
+      bySeq.set(ball.seq, ball);
+    }
+    for (const ball of rows) {
+      bySeq.set(ball.seq, ball);
+    }
+    for (const ball of room.recentPendingBalls) {
+      bySeq.set(ball.seq, ball);
+    }
+    room.recentPendingBalls = [];
+    let merged = Array.from(bySeq.values()).sort((a, b) => a.seq - b.seq);
+    const latest = merged[merged.length - 1];
+    if (latest) {
+      merged = merged.filter(
+        (b) => b.cycle === latest.cycle && b.innings === latest.innings,
+      );
+    }
+    if (merged.length > recentLimit) {
+      merged = merged.slice(merged.length - recentLimit);
+    }
+    room.recentBalls = merged;
+    return merged;
+  };
+
   const dispatchToClients = (room: MatchRoom, event: MatchWsEvent): void => {
+    if (event.type === 'ball') {
+      recordRecentBall(room, event);
+    }
     const serialized = JSON.stringify(event);
     for (const client of room.clients) {
       if (client.closed || client.ws.readyState !== WebSocket.OPEN) {
@@ -140,6 +230,14 @@ export function attachWebSocketHub(
       }
       if (event.type === 'ball') {
         if (client.mode === 'buffering') {
+          if (client.buffer.length >= maxClientBufferedEvents) {
+            client.closed = true;
+            client.ws.close(
+              WS_CLOSE_CODES.SLOW_CLIENT,
+              'Catch-up backlog overflow',
+            );
+            continue;
+          }
           client.buffer.push({ seq: event.seq, payload: serialized });
         } else if (event.seq > client.lastSentSeq) {
           if (sendPayload(client, serialized)) {
@@ -150,6 +248,16 @@ export function attachWebSocketHub(
         sendPayload(client, serialized);
       }
     }
+  };
+
+  const pushPendingEvent = (room: MatchRoom, event: BallWsMessage): void => {
+    if (room.pendingBallEvents.length >= maxRoomPendingEvents) {
+      room.pendingBallEvents.splice(
+        0,
+        room.pendingBallEvents.length - maxRoomPendingEvents + 1,
+      );
+    }
+    room.pendingBallEvents.push(event);
   };
 
   const recoverRoomGap = async (
@@ -182,6 +290,11 @@ export function attachWebSocketHub(
         if (buffered.seq > room.lastDispatchedSeq) {
           room.lastDispatchedSeq = buffered.seq;
           dispatchToClients(room, buffered);
+        } else if (buffered.seq > 0) {
+          // Already delivered by the DB scan above, but a client that was
+          // mid-catch-up may still need the frame; per-client lastSentSeq
+          // de-duplicates live clients.
+          dispatchToClients(room, buffered);
         }
       }
       room.pendingBallEvents.length = 0;
@@ -190,6 +303,106 @@ export function attachWebSocketHub(
     } finally {
       room.isRecoveringGap = false;
     }
+  };
+
+  const loadMatchMeta = (
+    room: MatchRoom,
+    matchId: string,
+  ): Promise<MatchMeta | null> => {
+    if (room.meta) {
+      return Promise.resolve(room.meta);
+    }
+    if (room.metaPromise) {
+      return room.metaPromise;
+    }
+    const promise = prisma.match
+      .findUnique({
+        where: { id: matchId },
+        select: {
+          id: true,
+          currentCycle: true,
+          currentInnings: true,
+          lastSeq: true,
+        },
+      })
+      .then((match) => {
+        if (!match) {
+          return null;
+        }
+        room.meta = match;
+        room.lastDispatchedSeq = Math.max(
+          room.lastDispatchedSeq,
+          match.lastSeq,
+        );
+        return match;
+      })
+      .finally(() => {
+        if (room.metaPromise === promise) {
+          room.metaPromise = null;
+        }
+      });
+    room.metaPromise = promise;
+    return promise;
+  };
+
+  const getRecentBalls = async (
+    room: MatchRoom,
+    matchId: string,
+    meta: MatchMeta,
+  ): Promise<BallWsMessage[]> => {
+    if (room.recentLoadPromise) {
+      return room.recentLoadPromise;
+    }
+    if (room.recentBalls !== null) {
+      return room.recentBalls;
+    }
+
+    const promise = prisma.ball
+      .findMany({
+        where: {
+          matchId,
+          cycle: meta.currentCycle,
+          innings: meta.currentInnings,
+        },
+        orderBy: { seq: 'desc' },
+        take: recentLimit,
+      })
+      .then((rows) =>
+        mergeRecentBalls(room, rows.reverse().map(mapDbBallToMessage)),
+      );
+    room.recentLoadPromise = promise;
+    try {
+      return await promise;
+    } finally {
+      if (room.recentLoadPromise === promise) {
+        room.recentLoadPromise = null;
+      }
+    }
+  };
+
+  const loadCatchupRows = (
+    room: MatchRoom,
+    matchId: string,
+    since: number,
+  ): Promise<BallWsMessage[]> => {
+    const existing = room.catchupLoads.get(since);
+    if (existing) {
+      return existing;
+    }
+    const promise = prisma.ball
+      .findMany({
+        where: { matchId, seq: { gt: since } },
+        orderBy: { seq: 'asc' },
+      })
+      .then((rows) => rows.map(mapDbBallToMessage));
+    room.catchupLoads.set(since, promise);
+    const cleanup = (): void => {
+      if (room.catchupLoads.get(since) === promise) {
+        room.catchupLoads.delete(since);
+      }
+    };
+    void promise.then(cleanup, cleanup);
+    return promise;
   };
 
   const getOrCreateRoom = (matchId: string): MatchRoom => {
@@ -205,6 +418,12 @@ export function attachWebSocketHub(
       lastDispatchedSeq: 0,
       isRecoveringGap: false,
       pendingBallEvents: [],
+      meta: null,
+      metaPromise: null,
+      recentBalls: null,
+      recentPendingBalls: [],
+      recentLoadPromise: null,
+      catchupLoads: new Map(),
     };
 
     room.unsubscribe = pubSub.subscribeEvents(
@@ -216,7 +435,7 @@ export function attachWebSocketHub(
         }
 
         if (room.isRecoveringGap) {
-          room.pendingBallEvents.push(event);
+          pushPendingEvent(room, event);
           return;
         }
 
@@ -224,16 +443,14 @@ export function attachWebSocketHub(
           room.lastDispatchedSeq > 0 &&
           event.seq > room.lastDispatchedSeq + 1
         ) {
-          room.pendingBallEvents.push(event);
+          pushPendingEvent(room, event);
           void recoverRoomGap(matchId, room);
           return;
         }
 
-        if (event.seq <= room.lastDispatchedSeq) {
-          return;
+        if (event.seq > room.lastDispatchedSeq) {
+          room.lastDispatchedSeq = event.seq;
         }
-
-        room.lastDispatchedSeq = event.seq;
         dispatchToClients(room, event);
       },
     );
@@ -251,6 +468,11 @@ export function attachWebSocketHub(
   });
 
   const heartbeatTimer = setInterval(() => {
+    const heartbeatPayload = JSON.stringify({
+      type: 'heartbeat',
+      ts: Date.now(),
+      intervalMs: heartbeatMs,
+    });
     for (const room of rooms.values()) {
       for (const client of room.clients) {
         if (!client.isAlive) {
@@ -261,6 +483,9 @@ export function attachWebSocketHub(
         client.isAlive = false;
         if (client.ws.readyState === WebSocket.OPEN) {
           client.ws.ping();
+          if (client.mode === 'live') {
+            sendPayload(client, heartbeatPayload);
+          }
         }
       }
     }
@@ -308,48 +533,37 @@ export function attachWebSocketHub(
 
     void (async () => {
       try {
-        const match = await prisma.match.findUnique({
-          where: { id: matchId },
-          select: { id: true, currentCycle: true, currentInnings: true },
-        });
+        const meta = await loadMatchMeta(room, matchId);
 
         if (isClosed()) {
           return;
         }
 
-        if (!match) {
+        if (!meta) {
           removeClient(client);
           ws.close(WS_CLOSE_CODES.UNKNOWN_MATCH, 'Unknown matchId');
           return;
         }
 
+        if (since !== null && since > meta.lastSeq) {
+          // The caller's cursor is ahead of the server (e.g. the database was
+          // reset). Ask it to resynchronise from a fresh snapshot instead of
+          // silently streaming nothing.
+          removeClient(client);
+          ws.close(WS_CLOSE_CODES.STALE_SINCE, 'Stale since cursor');
+          return;
+        }
+
         const rows =
           since !== null
-            ? await prisma.ball.findMany({
-                where: { matchId, seq: { gt: since } },
-                orderBy: { seq: 'asc' },
-              })
-            : (
-                await prisma.ball.findMany({
-                  where: {
-                    matchId,
-                    cycle: match.currentCycle,
-                    innings: match.currentInnings,
-                  },
-                  orderBy: { seq: 'desc' },
-                  take: recentLimit,
-                })
-              ).reverse();
+            ? await loadCatchupRows(room, matchId, since)
+            : await getRecentBalls(room, matchId, meta);
 
         if (isClosed()) {
           return;
         }
 
-        for (const row of rows) {
-          const msg = mapDbBallToMessage(row);
-          if (msg.seq > room.lastDispatchedSeq) {
-            room.lastDispatchedSeq = msg.seq;
-          }
+        for (const msg of rows) {
           if (msg.seq <= client.lastSentSeq) {
             continue;
           }

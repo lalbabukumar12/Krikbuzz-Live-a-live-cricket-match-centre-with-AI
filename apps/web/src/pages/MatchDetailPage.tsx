@@ -134,6 +134,22 @@ export function MatchDetailPage() {
         {announcement}
       </div>
 
+      {error && scoreboard && (
+        <div
+          role="alert"
+          className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+        >
+          <span>Showing cached scorecard. {error}</span>
+          <button
+            type="button"
+            onClick={retry}
+            className="rounded-md border border-amber-400/50 px-2.5 py-1 font-semibold text-amber-100 hover:bg-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {isLoading && !scoreboard ? (
         <div
           aria-busy="true"

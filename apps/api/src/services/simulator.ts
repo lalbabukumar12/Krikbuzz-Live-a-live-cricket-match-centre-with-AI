@@ -86,6 +86,7 @@ export interface MatchSimulatorOptions {
 
 export class MatchSimulator {
   private readonly states = new Map<string, MatchEngineState>();
+  private readonly rebuilds = new Map<string, Promise<MatchEngineState>>();
   private readonly queues = new Map<string, Promise<unknown>>();
   private readonly pubSub: BallPubSub;
   private readonly commentary: CommentaryWorker;
@@ -102,6 +103,11 @@ export class MatchSimulator {
     const next = previous.then(task);
     const tail = next.catch(() => undefined);
     this.queues.set(matchId, tail);
+    void tail.finally(() => {
+      if (this.queues.get(matchId) === tail) {
+        this.queues.delete(matchId);
+      }
+    });
     return next;
   }
 
@@ -117,7 +123,26 @@ export class MatchSimulator {
     }
   }
 
-  public async loadAndRebuildState(matchId: string): Promise<MatchEngineState> {
+  public loadAndRebuildState(matchId: string): Promise<MatchEngineState> {
+    const inFlight = this.rebuilds.get(matchId);
+    if (inFlight) {
+      return inFlight;
+    }
+
+    const rebuild = this.rebuildStateFromDatabase(matchId);
+    this.rebuilds.set(matchId, rebuild);
+    const cleanup = (): void => {
+      if (this.rebuilds.get(matchId) === rebuild) {
+        this.rebuilds.delete(matchId);
+      }
+    };
+    void rebuild.then(cleanup, cleanup);
+    return rebuild;
+  }
+
+  private async rebuildStateFromDatabase(
+    matchId: string,
+  ): Promise<MatchEngineState> {
     const match = await prisma.match.findUnique({
       where: { id: matchId },
     });
@@ -270,7 +295,16 @@ export class MatchSimulator {
           this.states.set(matchId, nextState);
 
           const message = mapDbBallToMessage(createdBall);
-          await this.pubSub.publish(message);
+          try {
+            await this.pubSub.publish(message);
+          } catch (err) {
+            // The ball is already durable in PostgreSQL; hubs recover missed
+            // seqs from the database on the next dispatch or reconnect.
+            console.error(
+              '[simulator] Failed to publish ball; durable catch-up will recover:',
+              err instanceof Error ? err.message : err,
+            );
+          }
 
           const rosterNames = new Set<string>([
             ...nextState.teamAPlayers.map((p) => p.name),
@@ -278,12 +312,19 @@ export class MatchSimulator {
           ]);
           this.commentary.enqueue(message, rosterNames);
 
-          await publishPredictionUpdatesAfterBall({
-            matchId,
-            ball: message,
-            oversPerInnings: nextState.oversPerInnings,
-            resultEvent,
-          });
+          try {
+            await publishPredictionUpdatesAfterBall({
+              matchId,
+              ball: message,
+              oversPerInnings: nextState.oversPerInnings,
+              resultEvent,
+            });
+          } catch (err) {
+            console.error(
+              '[simulator] Failed to publish prediction updates:',
+              err instanceof Error ? err.message : err,
+            );
+          }
 
           if (message.isWicket && this.isLoopActive) {
             void sendWicketPushNotifications(message).catch((err: unknown) => {

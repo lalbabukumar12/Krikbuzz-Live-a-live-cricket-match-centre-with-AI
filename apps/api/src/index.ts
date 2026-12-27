@@ -14,7 +14,10 @@ async function main(): Promise<void> {
   await prisma.$connect();
 
   const app = createApp();
-  const server = http.createServer(app);
+  const server = http.createServer(
+    { keepAliveTimeout: 65_000, headersTimeout: 66_000 },
+    app,
+  );
   const wsHub = attachWebSocketHub(server);
 
   let leaderElector: LeaderElector | null = null;
@@ -51,8 +54,19 @@ async function main(): Promise<void> {
     );
   });
 
+  let shuttingDown = false;
   const shutdown = (signal: string): void => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
     console.log(`[api] Received ${signal}, shutting down...`);
+    const forceExitTimer = setTimeout(() => {
+      console.error('[api] Shutdown timed out; forcing exit');
+      process.exit(1);
+    }, 10_000);
+    forceExitTimer.unref();
+
     void Promise.resolve(leaderElector?.stop(true))
       .then(() => matchSimulator.stopDemoLoop())
       .then(() => commentaryWorker.stop())
@@ -63,6 +77,7 @@ async function main(): Promise<void> {
       .finally(() => {
         server.close(() => {
           void prisma.$disconnect().finally(() => {
+            clearTimeout(forceExitTimer);
             process.exit(0);
           });
         });
@@ -76,6 +91,14 @@ async function main(): Promise<void> {
     shutdown('SIGTERM');
   });
 }
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[api] Unhandled promise rejection:', reason);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[api] Uncaught exception:', err);
+});
 
 main().catch((err: unknown) => {
   console.error('[api] Failed to start server:', err);

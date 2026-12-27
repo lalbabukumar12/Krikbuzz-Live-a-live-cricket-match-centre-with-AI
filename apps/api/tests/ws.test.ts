@@ -267,4 +267,12 @@ void describe('WebSocket hub integration', async () => {
     client.ws.close();
     await client.waitForClose();
   });
+
+  await it('closes with STALE_SINCE when the client cursor is ahead of the server', async () => {
+    const client = await connectWs(
+      `${baseUrl}?matchId=${testMatchId}&since=9999`,
+    );
+    const closeInfo = await client.waitForClose();
+    assert.equal(closeInfo.code, WS_CLOSE_CODES.STALE_SINCE);
+  });
 });
