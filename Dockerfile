@@ -32,4 +32,4 @@ USER krikbuzz
 
 EXPOSE 4000
 
-CMD ["sh", "-c", "if [ -n \"$RENDER_EXTERNAL_URL\" ]; then export CORS_ORIGIN=\"$RENDER_EXTERNAL_URL\"; fi; npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma && node apps/api/dist/index.js"]
+CMD ["sh", "-c", "if [ -n \"$RENDER_EXTERNAL_URL\" ]; then export CORS_ORIGIN=\"$RENDER_EXTERNAL_URL\"; fi; node apps/api/dist/index.js"]
