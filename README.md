@@ -2,6 +2,8 @@
 
 Real-time AI-powered cricket match centre built as a strict TypeScript monorepo. Delivers ball-by-ball updates in under 1 second, zero-loss WebSocket catch-up after disconnects, server-locked over predictions with a live leaderboard, AI-moderated fan chat, grounded "Ask the match" Q&A, AI innings summaries, PWA offline scorecard, and Web Push wicket alerts.
 
+**Live Demo:** [Krikbuzz Live — Match Centre](https://krikbuzz-live-a-live-cricket-match-j21o.onrender.com/)
+
 ---
 
 ## Features
