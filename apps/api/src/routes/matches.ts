@@ -6,7 +6,7 @@ import { requireAuth, requireRole } from '../middleware/auth.js';
 import { mapDbBallToMessage, matchSimulator } from '../services/simulator.js';
 
 const sinceQuerySchema = z.object({
-  since: z.coerce.number().int().min(0).default(0),
+  since: z.coerce.number().int().min(0).max(2_147_483_647).default(0),
 });
 
 export function createMatchesRouter(): Router {

@@ -21,18 +21,25 @@ const BASE_BACKOFF_MS = 500;
 const MAX_BACKOFF_MS = 15_000;
 
 function buildAnnouncement(ball: BallWsMessage): string | null {
+  const { scoreboard } = ball;
+  if (scoreboard.resultText) {
+    return `Match complete. ${scoreboard.resultText}.`;
+  }
   if (ball.isWicket) {
     const outName = ball.dismissedPlayer ?? ball.striker;
-    return `Wicket! ${outName} is out (${ball.wicketType ?? 'out'}). ${ball.scoreboard.battingTeamShort} ${String(ball.scoreboard.runs)} for ${String(ball.scoreboard.wickets)} in ${ball.scoreboard.overs} overs.`;
+    return `Wicket! ${outName} is out (${ball.wicketType ?? 'out'}). ${scoreboard.battingTeamShort} ${String(scoreboard.runs)} for ${String(scoreboard.wickets)} in ${scoreboard.overs} overs.`;
+  }
+  if (scoreboard.isInningsComplete) {
+    return `End of innings. ${scoreboard.battingTeamShort} ${String(scoreboard.runs)} for ${String(scoreboard.wickets)} in ${scoreboard.overs} overs.`;
   }
   if (ball.isBoundarySix) {
-    return `Six! ${ball.striker} hits a maximum. ${ball.scoreboard.battingTeamShort} ${String(ball.scoreboard.runs)} for ${String(ball.scoreboard.wickets)}.`;
+    return `Six! ${ball.striker} hits a maximum. ${scoreboard.battingTeamShort} ${String(scoreboard.runs)} for ${String(scoreboard.wickets)}.`;
   }
   if (ball.isBoundaryFour) {
     return `Four runs! ${ball.striker} finds the boundary.`;
   }
   if (ball.isLegal && ball.ballInOver === 6) {
-    return `End of over ${String(ball.over)}. ${ball.scoreboard.battingTeamShort} ${String(ball.scoreboard.runs)} for ${String(ball.scoreboard.wickets)}, run rate ${String(ball.scoreboard.runRate)}.`;
+    return `End of over ${String(ball.over)}. ${scoreboard.battingTeamShort} ${String(scoreboard.runs)} for ${String(scoreboard.wickets)}, run rate ${String(scoreboard.runRate)}.`;
   }
   return null;
 }
@@ -221,8 +228,8 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
           clearRetryTimer();
           attemptRef.current = 0;
           connect();
-        } else {
-          setScoreboard((prev) => prev ?? found.scoreboard);
+        } else if (lastSeqRef.current <= serverSeq) {
+          setScoreboard(found.scoreboard);
         }
         setPredictionWindow((prev) => prev ?? winRes.window);
         setLeaderboard(lbRes.leaderboard);
@@ -388,6 +395,14 @@ export function useLiveMatch(matchId: string): UseLiveMatchResult {
             return;
           }
           seenSeqsRef.current.add(ball.seq);
+          if (seenSeqsRef.current.size > 600) {
+            const cutoff = ball.seq - 400;
+            for (const seenSeq of seenSeqsRef.current) {
+              if (seenSeq <= cutoff) {
+                seenSeqsRef.current.delete(seenSeq);
+              }
+            }
+          }
 
           if (ball.seq > lastSeqRef.current) {
             lastSeqRef.current = ball.seq;

@@ -25,6 +25,7 @@ export interface DeliveryInput {
   isWicket: boolean;
   wicketType: WicketType | null;
   dismissedPlayer?: string | null;
+  dismissedRole?: 'striker' | 'non_striker';
   commentary?: string | null;
 }
 
@@ -61,39 +62,48 @@ export function computeRunRate(runs: number, legalBalls: number): number {
   return Number(((runs * 6) / legalBalls).toFixed(2));
 }
 
+export function maxOversPerBowler(oversPerInnings: number): number {
+  return Math.max(1, Math.ceil(oversPerInnings / 5));
+}
+
 function selectNextBowler(
   bowlingPlayers: Player[],
   bowlerOvers: Record<string, number>,
   lastBowler: string | null,
+  oversPerInnings: number,
 ): string {
-  const specialists = bowlingPlayers.filter(
+  const quota = maxOversPerBowler(oversPerInnings);
+  const underQuota = bowlingPlayers.filter(
+    (p) => (bowlerOvers[p.name] ?? 0) < quota,
+  );
+
+  const specialists = underQuota.filter(
     (p) =>
       (p.role === 'bowler' || p.role === 'all_rounder') &&
-      (bowlerOvers[p.name] ?? 0) < 4 &&
       p.name !== lastBowler,
   );
 
-  const fallbackNonKeepers =
-    specialists.length > 0
-      ? specialists
-      : bowlingPlayers.filter(
-          (p) =>
-            p.role !== 'wicket_keeper' &&
-            (bowlerOvers[p.name] ?? 0) < 4 &&
-            p.name !== lastBowler,
-        );
+  const nonKeepers = underQuota.filter(
+    (p) => p.role !== 'wicket_keeper' && p.name !== lastBowler,
+  );
+
+  const notLast = underQuota.filter((p) => p.name !== lastBowler);
 
   const pool =
-    fallbackNonKeepers.length > 0
-      ? fallbackNonKeepers
-      : bowlingPlayers.filter((p) => (bowlerOvers[p.name] ?? 0) < 4);
+    specialists.length > 0
+      ? specialists
+      : nonKeepers.length > 0
+        ? nonKeepers
+        : notLast.length > 0
+          ? notLast
+          : underQuota.length > 0
+            ? underQuota
+            : bowlingPlayers;
 
-  const candidates = pool.length > 0 ? pool : bowlingPlayers;
-
-  let chosen = candidates[0];
+  let chosen = pool[0];
   let minOvers = chosen ? (bowlerOvers[chosen.name] ?? 0) : 0;
 
-  for (const candidate of candidates) {
+  for (const candidate of pool) {
     const oversBowled = bowlerOvers[candidate.name] ?? 0;
     if (oversBowled < minOvers) {
       chosen = candidate;
@@ -152,7 +162,12 @@ export function createInitialInningsState(
 
   const striker = battingPlayers[0]?.name ?? 'Batter 1';
   const nonStriker = battingPlayers[1]?.name ?? 'Batter 2';
-  const bowler = selectNextBowler(bowlingPlayers, {}, null);
+  const bowler = selectNextBowler(
+    bowlingPlayers,
+    {},
+    null,
+    config.oversPerInnings,
+  );
 
   return {
     ...config,
@@ -286,8 +301,10 @@ export function applyDelivery(
   const runsBatter = delivery.runsBatter;
   const runsExtras = delivery.runsExtras;
   const totalRuns = runsBatter + runsExtras;
-  const isBoundaryFour = delivery.extrasType === null && runsBatter === 4;
-  const isBoundarySix = delivery.extrasType === null && runsBatter === 6;
+  const canScoreBatterBoundary =
+    delivery.extrasType === null || delivery.extrasType === 'no_ball';
+  const isBoundaryFour = canScoreBatterBoundary && runsBatter === 4;
+  const isBoundarySix = canScoreBatterBoundary && runsBatter === 6;
 
   const newRuns = state.runs + totalRuns;
   const newWickets = state.wickets + (delivery.isWicket ? 1 : 0);
@@ -330,8 +347,12 @@ export function applyDelivery(
   const deliveryStriker = state.striker;
   const deliveryNonStriker = state.nonStriker;
   const deliveryBowler = state.bowler;
+  const defaultDismissed =
+    delivery.dismissedRole === 'non_striker'
+      ? deliveryNonStriker
+      : deliveryStriker;
   const dismissedPlayer = delivery.isWicket
-    ? (delivery.dismissedPlayer ?? deliveryStriker)
+    ? (delivery.dismissedPlayer ?? defaultDismissed)
     : null;
 
   let nextStriker = deliveryStriker;
@@ -368,6 +389,7 @@ export function applyDelivery(
         bowlingPlayers,
         nextBowlerOvers,
         nextLastBowler,
+        state.oversPerInnings,
       );
       [nextStriker, nextNonStriker] = [nextNonStriker, nextStriker];
     }
@@ -484,108 +506,294 @@ export function rebuildStateFromBalls(
   };
 }
 
+export interface DeliveryContext {
+  oversPerInnings?: number;
+  innings?: 1 | 2;
+  legalBalls?: number;
+  runs?: number;
+  wickets?: number;
+  target?: number | null;
+}
+
+export function getDeliveryContext(
+  state: MatchEngineState,
+): Required<DeliveryContext> {
+  const prepared = prepareNextDeliveryState(state);
+  return {
+    oversPerInnings: prepared.oversPerInnings,
+    innings: prepared.innings,
+    legalBalls: prepared.legalBalls,
+    runs: prepared.runs,
+    wickets: prepared.wickets,
+    target: prepared.target,
+  };
+}
+
+type OutcomeKey =
+  | 'dot'
+  | 'single'
+  | 'two'
+  | 'three'
+  | 'four'
+  | 'six'
+  | 'wicket'
+  | 'wide'
+  | 'no_ball'
+  | 'bye'
+  | 'leg_bye';
+
+type OutcomeWeights = Record<OutcomeKey, number>;
+
+const POWERPLAY_WEIGHTS: OutcomeWeights = {
+  dot: 28,
+  single: 33,
+  two: 9,
+  three: 1,
+  four: 14,
+  six: 6,
+  wicket: 4,
+  wide: 1.6,
+  no_ball: 0.35,
+  bye: 0.4,
+  leg_bye: 0.7,
+};
+
+const MIDDLE_WEIGHTS: OutcomeWeights = {
+  dot: 33,
+  single: 36,
+  two: 10,
+  three: 1.5,
+  four: 9,
+  six: 4.5,
+  wicket: 4,
+  wide: 1.5,
+  no_ball: 0.3,
+  bye: 0.5,
+  leg_bye: 0.8,
+};
+
+const DEATH_WEIGHTS: OutcomeWeights = {
+  dot: 26,
+  single: 27,
+  two: 11,
+  three: 1.5,
+  four: 12,
+  six: 12,
+  wicket: 6,
+  wide: 1.9,
+  no_ball: 0.55,
+  bye: 0.4,
+  leg_bye: 0.7,
+};
+
+const ATTACK_WEIGHTS: OutcomeWeights = {
+  dot: 22,
+  single: 24,
+  two: 11,
+  three: 1.5,
+  four: 15,
+  six: 17,
+  wicket: 7,
+  wide: 2,
+  no_ball: 0.6,
+  bye: 0.3,
+  leg_bye: 0.6,
+};
+
+const PRESERVE_WEIGHTS: OutcomeWeights = {
+  dot: 36,
+  single: 40,
+  two: 8,
+  three: 0.5,
+  four: 7,
+  six: 2,
+  wicket: 3,
+  wide: 1.2,
+  no_ball: 0.2,
+  bye: 0.6,
+  leg_bye: 0.9,
+};
+
+function mixWeights(
+  base: OutcomeWeights,
+  target: OutcomeWeights,
+  amount: number,
+): OutcomeWeights {
+  const mixed = { ...base };
+  for (const key of Object.keys(base) as OutcomeKey[]) {
+    mixed[key] = base[key] * (1 - amount) + target[key] * amount;
+  }
+  return mixed;
+}
+
+function pickWeighted<T>(
+  rng: () => number,
+  entries: ReadonlyArray<readonly [T, number]>,
+): T {
+  const total = entries.reduce(
+    (sum, [, weight]) => sum + Math.max(0, weight),
+    0,
+  );
+  let roll = rng() * total;
+  for (const [value, weight] of entries) {
+    roll -= Math.max(0, weight);
+    if (roll < 0) {
+      return value;
+    }
+  }
+  const last = entries[entries.length - 1];
+  if (!last) {
+    throw new Error('pickWeighted requires at least one entry');
+  }
+  return last[0];
+}
+
+function selectOutcomeProfile(context: DeliveryContext): OutcomeWeights {
+  const oversPerInnings = Math.max(1, context.oversPerInnings ?? 20);
+  const innings = context.innings ?? 1;
+  const legalBalls = Math.max(0, context.legalBalls ?? 0);
+  const runs = Math.max(0, context.runs ?? 0);
+  const wickets = Math.max(0, context.wickets ?? 0);
+  const maxLegalBalls = oversPerInnings * 6;
+  const progress = Math.min(1, legalBalls / maxLegalBalls);
+
+  let weights =
+    progress < 0.3
+      ? POWERPLAY_WEIGHTS
+      : progress < 0.75
+        ? MIDDLE_WEIGHTS
+        : DEATH_WEIGHTS;
+
+  if (innings === 2 && typeof context.target === 'number') {
+    const runsNeeded = context.target - runs;
+    const ballsRemaining = maxLegalBalls - legalBalls;
+    if (runsNeeded > 0 && ballsRemaining > 0) {
+      const requiredRate = (runsNeeded * 6) / ballsRemaining;
+      if (requiredRate >= 11) {
+        weights = mixWeights(weights, ATTACK_WEIGHTS, 0.7);
+      } else if (requiredRate <= 5 && wickets < 8) {
+        weights = mixWeights(weights, PRESERVE_WEIGHTS, 0.7);
+      }
+    }
+  }
+
+  if (wickets >= 8) {
+    weights = {
+      ...weights,
+      wicket: weights.wicket + 1.5,
+      four: weights.four * 0.8,
+      six: weights.six * 0.7,
+    };
+  }
+
+  const lengthFactor = Math.min(1, Math.max(0.5, 20 / oversPerInnings));
+  if (lengthFactor < 1) {
+    const boundaryFactor = lengthFactor ** 1.3;
+    weights = {
+      ...weights,
+      wicket: weights.wicket * lengthFactor,
+      three: weights.three * boundaryFactor,
+      four: weights.four * boundaryFactor,
+      six: weights.six * boundaryFactor,
+    };
+  }
+
+  return weights;
+}
+
 export function generateRealisticDelivery(
   rng: () => number = Math.random,
+  context: DeliveryContext = {},
 ): DeliveryInput {
-  const roll = rng();
+  const weights = selectOutcomeProfile(context);
+  const outcome = pickWeighted<OutcomeKey>(rng, [
+    ['dot', weights.dot],
+    ['single', weights.single],
+    ['two', weights.two],
+    ['three', weights.three],
+    ['four', weights.four],
+    ['six', weights.six],
+    ['wide', weights.wide],
+    ['no_ball', weights.no_ball],
+    ['bye', weights.bye],
+    ['leg_bye', weights.leg_bye],
+    ['wicket', weights.wicket],
+  ]);
 
-  if (roll < 0.28) {
+  if (outcome === 'wicket') {
+    const wicketType = pickWeighted<WicketType>(rng, [
+      ['caught', 48],
+      ['bowled', 20],
+      ['lbw', 10],
+      ['run_out', 9],
+      ['stumped', 7],
+      ['hit_wicket', 2],
+    ]);
+    const dismissedRole: 'striker' | 'non_striker' =
+      wicketType === 'run_out' && rng() < 0.35 ? 'non_striker' : 'striker';
     return {
       runsBatter: 0,
       runsExtras: 0,
       extrasType: null,
-      isWicket: false,
-      wicketType: null,
+      isWicket: true,
+      wicketType,
+      dismissedRole,
     };
   }
-  if (roll < 0.6) {
-    return {
-      runsBatter: 1,
-      runsExtras: 0,
-      extrasType: null,
-      isWicket: false,
-      wicketType: null,
-    };
-  }
-  if (roll < 0.72) {
-    return {
-      runsBatter: 2,
-      runsExtras: 0,
-      extrasType: null,
-      isWicket: false,
-      wicketType: null,
-    };
-  }
-  if (roll < 0.74) {
-    return {
-      runsBatter: 3,
-      runsExtras: 0,
-      extrasType: null,
-      isWicket: false,
-      wicketType: null,
-    };
-  }
-  if (roll < 0.85) {
-    return {
-      runsBatter: 4,
-      runsExtras: 0,
-      extrasType: null,
-      isWicket: false,
-      wicketType: null,
-    };
-  }
-  if (roll < 0.91) {
-    return {
-      runsBatter: 6,
-      runsExtras: 0,
-      extrasType: null,
-      isWicket: false,
-      wicketType: null,
-    };
-  }
-  if (roll < 0.94) {
+
+  if (outcome === 'wide') {
+    const roll = rng();
+    const runsExtras = roll < 0.82 ? 1 : roll < 0.96 ? 2 : 4;
     return {
       runsBatter: 0,
-      runsExtras: 1,
+      runsExtras,
       extrasType: 'wide',
       isWicket: false,
       wicketType: null,
     };
   }
-  if (roll < 0.955) {
+
+  if (outcome === 'no_ball') {
+    const roll = rng();
+    const runsBatter = roll < 0.72 ? 0 : roll < 0.94 ? 1 : 4;
     return {
-      runsBatter: rng() < 0.5 ? 0 : 1,
+      runsBatter,
       runsExtras: 1,
       extrasType: 'no_ball',
       isWicket: false,
       wicketType: null,
     };
   }
-  if (roll < 0.97) {
+
+  if (outcome === 'bye' || outcome === 'leg_bye') {
+    const roll = rng();
+    const runsExtras = roll < 0.8 ? 1 : roll < 0.98 ? 2 : 4;
     return {
       runsBatter: 0,
-      runsExtras: 1,
-      extrasType: rng() < 0.5 ? 'bye' : 'leg_bye',
+      runsExtras,
+      extrasType: outcome,
       isWicket: false,
       wicketType: null,
     };
   }
 
-  const wicketTypes: WicketType[] = [
-    'caught',
-    'bowled',
-    'lbw',
-    'run_out',
-    'stumped',
-  ];
-  const wicketType =
-    wicketTypes[Math.floor(rng() * wicketTypes.length)] ?? 'caught';
+  const runsBatterByOutcome: Record<
+    Exclude<OutcomeKey, 'wicket' | 'wide' | 'no_ball' | 'bye' | 'leg_bye'>,
+    number
+  > = {
+    dot: 0,
+    single: 1,
+    two: 2,
+    three: 3,
+    four: 4,
+    six: 6,
+  };
 
   return {
-    runsBatter: 0,
+    runsBatter: runsBatterByOutcome[outcome],
     runsExtras: 0,
     extrasType: null,
-    isWicket: true,
-    wicketType,
+    isWicket: false,
+    wicketType: null,
   };
 }

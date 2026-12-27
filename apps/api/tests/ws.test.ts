@@ -178,6 +178,11 @@ void describe('WebSocket hub integration', async () => {
     const c3 = await connectWs(`${baseUrl}?matchId=${testMatchId}&since=abc`);
     assert.equal((await c3.waitForClose()).code, WS_CLOSE_CODES.INVALID_SINCE);
 
+    const c3b = await connectWs(
+      `${baseUrl}?matchId=${testMatchId}&since=2147483648`,
+    );
+    assert.equal((await c3b.waitForClose()).code, WS_CLOSE_CODES.INVALID_SINCE);
+
     const c4 = await connectWs(`${baseUrl}?matchId=does-not-exist`);
     assert.equal((await c4.waitForClose()).code, WS_CLOSE_CODES.UNKNOWN_MATCH);
   });

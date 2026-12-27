@@ -17,6 +17,8 @@ export const WS_CLOSE_CODES = {
 const DEFAULT_RECENT_INNINGS_BALLS = 24;
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000;
 const DEFAULT_MAX_BUFFERED_AMOUNT = 64 * 1024;
+const MAX_BUFFERED_EVENTS = 200;
+const MAX_BALL_SEQ = 2_147_483_647;
 
 interface BufferedBall {
   seq: number;
@@ -29,6 +31,7 @@ interface ClientContext {
   isAlive: boolean;
   mode: 'buffering' | 'live';
   buffer: BufferedBall[];
+  eventBuffer: string[];
   lastSentSeq: number;
   closed: boolean;
 }
@@ -72,7 +75,11 @@ function parseConnectionParams(req: IncomingMessage): {
   }
 
   const parsedSince = Number.parseInt(rawSince, 10);
-  if (!Number.isSafeInteger(parsedSince) || parsedSince < 0) {
+  if (
+    !Number.isSafeInteger(parsedSince) ||
+    parsedSince < 0 ||
+    parsedSince > MAX_BALL_SEQ
+  ) {
     return { matchId, since: null, sinceInvalid: true };
   }
 
@@ -146,7 +153,11 @@ export function attachWebSocketHub(
             client.lastSentSeq = event.seq;
           }
         }
-      } else if (client.mode === 'live') {
+      } else if (client.mode === 'buffering') {
+        if (client.eventBuffer.length < MAX_BUFFERED_EVENTS) {
+          client.eventBuffer.push(serialized);
+        }
+      } else {
         sendPayload(client, serialized);
       }
     }
@@ -285,11 +296,13 @@ export function attachWebSocketHub(
       isAlive: true,
       mode: 'buffering',
       buffer: [],
+      eventBuffer: [],
       lastSentSeq: since ?? 0,
       closed: false,
     };
 
     const room = getOrCreateRoom(matchId);
+    const roomSeqBeforeCatchUp = room.lastDispatchedSeq;
     room.clients.add(client);
 
     ws.on('pong', () => {
@@ -345,11 +358,13 @@ export function attachWebSocketHub(
           return;
         }
 
+        const highestFetchedSeq = rows.reduce(
+          (max, row) => (row.seq > max ? row.seq : max),
+          0,
+        );
+
         for (const row of rows) {
           const msg = mapDbBallToMessage(row);
-          if (msg.seq > room.lastDispatchedSeq) {
-            room.lastDispatchedSeq = msg.seq;
-          }
           if (msg.seq <= client.lastSentSeq) {
             continue;
           }
@@ -370,7 +385,24 @@ export function attachWebSocketHub(
           client.lastSentSeq = buffered.seq;
         }
         client.buffer.length = 0;
+
+        for (const payload of client.eventBuffer) {
+          if (!sendPayload(client, payload)) {
+            return;
+          }
+        }
+        client.eventBuffer.length = 0;
         client.mode = 'live';
+
+        if (roomSeqBeforeCatchUp === 0) {
+          if (highestFetchedSeq > room.lastDispatchedSeq) {
+            room.lastDispatchedSeq = highestFetchedSeq;
+          }
+        } else if (highestFetchedSeq > roomSeqBeforeCatchUp) {
+          // Stored balls exist beyond what the room streamed, which means a
+          // pub/sub frame was missed; replay the gap for every client.
+          void recoverRoomGap(matchId, room);
+        }
       } catch (err) {
         console.error('[ws] Catch-up failed:', err);
         removeClient(client);

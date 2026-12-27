@@ -9,6 +9,7 @@ import { getEnv } from '../config/env.js';
 import {
   applyDelivery,
   generateRealisticDelivery,
+  getDeliveryContext,
   rebuildStateFromBalls,
   toScoreboardSnapshot,
   type DeliveryInput,
@@ -188,7 +189,12 @@ export class MatchSimulator {
         const currentState =
           this.states.get(matchId) ?? (await this.loadAndRebuildState(matchId));
 
-        const delivery = customDelivery ?? generateRealisticDelivery();
+        const delivery =
+          customDelivery ??
+          generateRealisticDelivery(
+            Math.random,
+            getDeliveryContext(currentState),
+          );
         const { nextState, ball } = applyDelivery(currentState, delivery);
 
         try {
@@ -270,7 +276,13 @@ export class MatchSimulator {
           this.states.set(matchId, nextState);
 
           const message = mapDbBallToMessage(createdBall);
-          await this.pubSub.publish(message);
+          try {
+            await this.pubSub.publish(message);
+          } catch (err) {
+            // The ball is committed; clients recover it from the DB via
+            // gap recovery, so a fan-out failure must not fail the delivery.
+            console.error('[simulator] Failed to publish ball:', err);
+          }
 
           const rosterNames = new Set<string>([
             ...nextState.teamAPlayers.map((p) => p.name),
