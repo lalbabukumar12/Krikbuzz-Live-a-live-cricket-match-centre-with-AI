@@ -102,21 +102,21 @@ export function WicketAlertButton({ matchId }: WicketAlertButtonProps) {
         void handleToggle();
       }}
       aria-pressed={isSubscribed}
-      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+      className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
         isSubscribed
-          ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-          : 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
+          ? 'border-primary/40 bg-primary/15 text-primary'
+          : 'border-border-strong bg-surface-2 text-muted hover:border-primary/50 hover:text-foreground'
       }`}
     >
       {isSubscribed ? (
         <>
           <BellOff className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Disable Alerts</span>
+          <span>Disable alerts</span>
         </>
       ) : (
         <>
           <Bell className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Wicket Alerts</span>
+          <span>Wicket alerts</span>
         </>
       )}
     </button>

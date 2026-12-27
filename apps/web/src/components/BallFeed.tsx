@@ -1,4 +1,5 @@
 import type { BallWsMessage } from '@krikbuzz/shared';
+import { CircleDot } from 'lucide-react';
 import { motion } from 'motion/react';
 import { memo, useState } from 'react';
 
@@ -15,54 +16,54 @@ function formatBallBadge(ball: BallWsMessage): {
   if (ball.isWicket) {
     return {
       label: 'W',
-      classes: 'border-rose-500/50 bg-rose-500/20 text-rose-200',
+      classes: 'border-danger/60 bg-danger/20 text-danger',
     };
   }
   if (ball.isBoundarySix) {
     return {
       label: '6',
-      classes: 'border-amber-400/50 bg-amber-500/20 text-amber-200',
+      classes: 'border-warning/60 bg-warning/20 text-warning',
     };
   }
   if (ball.isBoundaryFour) {
     return {
       label: '4',
-      classes: 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200',
+      classes: 'border-primary/60 bg-primary/20 text-primary',
     };
   }
   if (ball.extrasType === 'wide') {
     return {
       label: 'Wd',
-      classes: 'border-sky-400/40 bg-sky-500/15 text-sky-200',
+      classes: 'border-border-strong bg-surface-3 text-foreground',
     };
   }
   if (ball.extrasType === 'no_ball') {
     return {
       label: 'Nb',
-      classes: 'border-sky-400/40 bg-sky-500/15 text-sky-200',
+      classes: 'border-border-strong bg-surface-3 text-foreground',
     };
   }
   if (ball.extrasType === 'bye') {
     return {
       label: `B${String(ball.runsExtras)}`,
-      classes: 'border-sky-400/40 bg-sky-500/15 text-sky-200',
+      classes: 'border-border-strong bg-surface-3 text-foreground',
     };
   }
   if (ball.extrasType === 'leg_bye') {
     return {
       label: `Lb${String(ball.runsExtras)}`,
-      classes: 'border-sky-400/40 bg-sky-500/15 text-sky-200',
+      classes: 'border-border-strong bg-surface-3 text-foreground',
     };
   }
   if (ball.totalRuns === 0) {
     return {
       label: '0',
-      classes: 'border-slate-700 bg-slate-900 text-slate-400',
+      classes: 'border-border bg-surface-2 text-subtle',
     };
   }
   return {
     label: String(ball.totalRuns),
-    classes: 'border-slate-600 bg-slate-800 text-slate-100',
+    classes: 'border-border-strong bg-surface-3 text-foreground',
   };
 }
 
@@ -90,17 +91,32 @@ function describeDelivery(ball: BallWsMessage): string {
   return `${String(ball.totalRuns)} runs`;
 }
 
+function getDeliveryTone(ball: BallWsMessage): string {
+  if (ball.isWicket) return 'text-danger';
+  if (ball.isBoundarySix) return 'text-warning';
+  if (ball.isBoundaryFour) return 'text-primary';
+  if (ball.extrasType !== null || ball.totalRuns === 0) return 'text-muted';
+  return 'text-foreground';
+}
+
 export const BallFeed = memo(function BallFeed({ balls }: BallFeedProps) {
   const [visibleLimit, setVisibleLimit] = useState<number>(PAGE_SIZE);
 
   if (balls.length === 0) {
     return (
-      <div className="rounded-xl border border-slate-800 bg-[#0d1713] p-8 text-center">
-        <p className="text-sm font-medium text-slate-300">
-          Waiting for the next delivery...
+      <div
+        data-testid="ball-feed"
+        className="rounded-2xl border border-border bg-surface p-10 text-center"
+      >
+        <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-border-strong bg-surface-2 text-muted">
+          <CircleDot className="h-5 w-5" aria-hidden="true" />
+        </span>
+        <p className="mt-3 text-sm font-semibold text-foreground">
+          Waiting for the next delivery
         </p>
-        <p className="mt-1 text-xs text-slate-500">
-          Live balls will appear here as soon as they are bowled.
+        <p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-muted">
+          Live balls, commentary and milestones appear here the moment they are
+          bowled.
         </p>
       </div>
     );
@@ -110,74 +126,104 @@ export const BallFeed = memo(function BallFeed({ balls }: BallFeedProps) {
   const remainingCount = Math.max(0, balls.length - visibleBalls.length);
 
   return (
-    <div className="space-y-2.5" data-testid="ball-feed">
-      {visibleBalls.map((ball, index) => {
-        const badge = formatBallBadge(ball);
-        const overLabel = `${String(ball.over - 1)}.${String(ball.ballInOver)}`;
-        const isLatest = index === 0;
+    <section
+      aria-label="Ball-by-ball feed"
+      data-testid="ball-feed"
+      className="overflow-hidden rounded-2xl border border-border bg-surface"
+    >
+      <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
+        <div className="flex items-center gap-2">
+          <h2 className="text-sm font-semibold text-foreground">Ball-by-ball</h2>
+          <span className="rounded-full border border-border bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-muted tabular-nums">
+            {String(balls.length)} deliveries
+          </span>
+        </div>
+        <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-subtle">
+          Newest first
+        </span>
+      </header>
 
-        return (
-          <motion.article
-            key={ball.seq}
-            initial={isLatest ? { opacity: 0, y: -6 } : false}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.18 }}
-            data-seq={ball.seq}
-            className="rounded-xl border border-slate-800/90 bg-[#0d1713] p-3.5"
-          >
-            <div className="flex items-start gap-3">
-              <div className="flex w-11 shrink-0 flex-col items-center gap-1">
-                <span className="text-xs font-semibold text-slate-400 tabular-nums">
+      <ol className="divide-y divide-border/70">
+        {visibleBalls.map((ball, index) => {
+          const badge = formatBallBadge(ball);
+          const overLabel = `${String(ball.over - 1)}.${String(ball.ballInOver)}`;
+          const isLatest = index === 0;
+          const rowTint = ball.isWicket
+            ? 'bg-danger/[0.06]'
+            : isLatest
+              ? 'bg-primary/[0.04]'
+              : '';
+
+          return (
+            <motion.li
+              key={ball.seq}
+              initial={isLatest ? { opacity: 0, y: -6 } : false}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.18 }}
+              data-seq={ball.seq}
+              className={`flex gap-3 px-4 py-3.5 sm:gap-4 sm:px-5 ${rowTint}`}
+            >
+              <div className="flex w-11 shrink-0 flex-col items-center gap-1.5 pt-0.5">
+                <span className="font-display text-sm font-semibold leading-none tracking-wide text-subtle tabular-nums">
                   {overLabel}
                 </span>
                 <span
-                  className={`inline-flex h-8 min-w-8 items-center justify-center rounded-lg border px-1.5 text-xs font-bold tabular-nums ${badge.classes}`}
+                  className={`inline-flex h-9 min-w-9 items-center justify-center rounded-lg border px-1.5 font-display text-lg font-bold leading-none tabular-nums ${badge.classes}`}
                 >
                   {badge.label}
                 </span>
               </div>
 
               <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-medium text-white">
-                    {ball.bowler} to {ball.striker},{' '}
-                    <span className="text-emerald-300">
-                      {describeDelivery(ball)}
-                    </span>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <p className="text-sm font-medium text-foreground">
+                    {ball.bowler} to {ball.striker}
                   </p>
-                  <span className="text-[11px] text-slate-500 tabular-nums">
-                    #{String(ball.seq)}
-                  </span>
+                  <p
+                    className={`text-sm font-semibold ${getDeliveryTone(ball)}`}
+                  >
+                    {describeDelivery(ball)}
+                  </p>
+                  {isLatest && (
+                    <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
+                      Latest
+                    </span>
+                  )}
                 </div>
 
                 <p
-                  className={`mt-1.5 min-h-[1.25rem] text-xs leading-relaxed ${
-                    ball.commentary
-                      ? 'text-slate-300'
-                      : 'italic text-slate-500'
+                  className={`mt-1 min-h-5 text-[13px] leading-relaxed ${
+                    ball.commentary ? 'text-muted' : 'italic text-subtle'
                   }`}
                 >
-                  {ball.commentary ?? 'Commentary generating...'}
+                  {ball.commentary ?? 'Commentary generating…'}
                 </p>
               </div>
-            </div>
-          </motion.article>
-        );
-      })}
+
+              <span className="hidden shrink-0 pt-0.5 text-[11px] font-medium text-subtle tabular-nums sm:block">
+                #{String(ball.seq)}
+              </span>
+            </motion.li>
+          );
+        })}
+      </ol>
 
       {remainingCount > 0 && (
-        <div className="pt-2 text-center">
+        <div className="border-t border-border px-4 py-3 sm:px-5">
           <button
             type="button"
             onClick={() => {
               setVisibleLimit((prev) => prev + PAGE_SIZE);
             }}
-            className="rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-medium text-slate-200 transition-colors hover:border-slate-600 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="w-full rounded-xl border border-border-strong bg-surface-2 px-4 py-2.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            Show more deliveries ({String(remainingCount)} remaining)
+            Show more deliveries{' '}
+            <span className="font-medium text-muted">
+              ({String(remainingCount)} remaining)
+            </span>
           </button>
         </div>
       )}
-    </div>
+    </section>
   );
 });

@@ -27,17 +27,17 @@ export function LoginPage() {
   };
 
   return (
-    <main className="mx-auto flex max-w-md flex-col justify-center px-4 py-12">
-      <div className="rounded-xl border border-slate-800 bg-[#0d1713] p-6">
-        <h1 className="text-xl font-bold text-white">Log in to Krikbuzz Live</h1>
-        <p className="mt-1 text-xs text-slate-400">
+    <main id="main-content" className="mx-auto flex w-full max-w-md flex-col justify-center px-4 py-12 sm:py-16">
+      <div className="rounded-2xl border border-border bg-surface p-6 sm:p-7">
+        <h1 className="mt-2 font-display text-3xl font-bold uppercase leading-none tracking-wide text-foreground">Log in to Krikbuzz Live</h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
           Predict overs, join fan chat, and ask AI about the match.
         </p>
 
         {error && (
           <div
             role="alert"
-            className="mt-4 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
+            className="mt-4 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-xs font-medium text-danger"
           >
             {error}
           </div>
@@ -52,7 +52,7 @@ export function LoginPage() {
           <div>
             <label
               htmlFor="login-email"
-              className="block text-xs font-medium text-slate-300"
+              className="block text-xs font-semibold uppercase tracking-wider text-muted"
             >
               Email
             </label>
@@ -65,7 +65,7 @@ export function LoginPage() {
               onChange={(e) => {
                 setEmail(e.target.value);
               }}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="mt-1.5 w-full rounded-xl border border-border-strong bg-background px-3.5 py-2.5 text-sm text-foreground placeholder:text-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               placeholder="fan@example.com"
             />
           </div>
@@ -73,7 +73,7 @@ export function LoginPage() {
           <div>
             <label
               htmlFor="login-password"
-              className="block text-xs font-medium text-slate-300"
+              className="block text-xs font-semibold uppercase tracking-wider text-muted"
             >
               Password
             </label>
@@ -86,29 +86,29 @@ export function LoginPage() {
               onChange={(e) => {
                 setPassword(e.target.value);
               }}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="mt-1.5 w-full rounded-xl border border-border-strong bg-background px-3.5 py-2.5 text-sm text-foreground placeholder:text-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             />
           </div>
 
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition-colors hover:bg-emerald-400 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+            className="w-full rounded-full bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary transition-colors hover:bg-primary/90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             {isSubmitting ? 'Logging in...' : 'Log in'}
           </button>
         </form>
 
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-4 text-xs text-slate-400">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4 text-xs text-muted">
           <Link
             to="/signup"
-            className="font-medium text-emerald-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             Create an account
           </Link>
           <Link
             to="/matches/demo"
-            className="text-slate-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="text-muted transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             Watch as guest
           </Link>
@@ -144,17 +144,17 @@ export function SignupPage() {
   };
 
   return (
-    <main className="mx-auto flex max-w-md flex-col justify-center px-4 py-12">
-      <div className="rounded-xl border border-slate-800 bg-[#0d1713] p-6">
-        <h1 className="text-xl font-bold text-white">Create your fan account</h1>
-        <p className="mt-1 text-xs text-slate-400">
+    <main id="main-content" className="mx-auto flex w-full max-w-md flex-col justify-center px-4 py-12 sm:py-16">
+      <div className="rounded-2xl border border-border bg-surface p-6 sm:p-7">
+        <h1 className="mt-2 font-display text-3xl font-bold uppercase leading-none tracking-wide text-foreground">Create your fan account</h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
           Join live match predictions and real-time fan discussions.
         </p>
 
         {error && (
           <div
             role="alert"
-            className="mt-4 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
+            className="mt-4 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-xs font-medium text-danger"
           >
             {error}
           </div>
@@ -169,7 +169,7 @@ export function SignupPage() {
           <div>
             <label
               htmlFor="signup-name"
-              className="block text-xs font-medium text-slate-300"
+              className="block text-xs font-semibold uppercase tracking-wider text-muted"
             >
               Display name
             </label>
@@ -183,7 +183,7 @@ export function SignupPage() {
               onChange={(e) => {
                 setName(e.target.value);
               }}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="mt-1.5 w-full rounded-xl border border-border-strong bg-background px-3.5 py-2.5 text-sm text-foreground placeholder:text-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               placeholder="Aarav"
             />
           </div>
@@ -191,7 +191,7 @@ export function SignupPage() {
           <div>
             <label
               htmlFor="signup-email"
-              className="block text-xs font-medium text-slate-300"
+              className="block text-xs font-semibold uppercase tracking-wider text-muted"
             >
               Email
             </label>
@@ -204,7 +204,7 @@ export function SignupPage() {
               onChange={(e) => {
                 setEmail(e.target.value);
               }}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="mt-1.5 w-full rounded-xl border border-border-strong bg-background px-3.5 py-2.5 text-sm text-foreground placeholder:text-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               placeholder="fan@example.com"
             />
           </div>
@@ -212,7 +212,7 @@ export function SignupPage() {
           <div>
             <label
               htmlFor="signup-password"
-              className="block text-xs font-medium text-slate-300"
+              className="block text-xs font-semibold uppercase tracking-wider text-muted"
             >
               Password (min 6 characters)
             </label>
@@ -226,29 +226,29 @@ export function SignupPage() {
               onChange={(e) => {
                 setPassword(e.target.value);
               }}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="mt-1.5 w-full rounded-xl border border-border-strong bg-background px-3.5 py-2.5 text-sm text-foreground placeholder:text-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             />
           </div>
 
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition-colors hover:bg-emerald-400 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+            className="w-full rounded-full bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary transition-colors hover:bg-primary/90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             {isSubmitting ? 'Creating account...' : 'Sign up'}
           </button>
         </form>
 
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-4 text-xs text-slate-400">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4 text-xs text-muted">
           <Link
             to="/login"
-            className="font-medium text-emerald-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             Already have an account? Log in
           </Link>
           <Link
             to="/matches/demo"
-            className="text-slate-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="text-muted transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             Watch as guest
           </Link>

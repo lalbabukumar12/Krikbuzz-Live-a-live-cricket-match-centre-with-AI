@@ -1,25 +1,91 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans:
+    "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    sans-serif;
+  --font-display:
+    "Barlow Condensed", "DM Sans", ui-sans-serif, system-ui, sans-serif;
+
+  /* Floodlit night-match palette: deep pitch ground, chalk text, lime signal, amber + red alerts */
+  --color-background: #060e0a;
+  --color-surface: #0b1912;
+  --color-surface-2: #10241a;
+  --color-surface-3: #163224;
+  --color-border: #1b3829;
+  --color-border-strong: #2b5741;
+
+  --color-foreground: #f1f7f0;
+  --color-muted: #9ab2a3;
+  --color-subtle: #7e9789;
+
+  --color-primary: #b8f24c;
+  --color-on-primary: #081309;
+  --color-warning: #ffb424;
+  --color-danger: #ff6b6b;
+}
+
 @layer base {
   html {
     color-scheme: dark;
+    background-color: var(--color-background);
+    -webkit-text-size-adjust: 100%;
   }
 
   body {
-    background-color: #080d0b;
-    color: #f1f5f9;
+    margin: 0;
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
     overflow-x: hidden;
-    font-family:
-      system-ui,
-      -apple-system,
-      BlinkMacSystemFont,
-      "Segoe UI",
-      Roboto,
-      sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
 
   :focus-visible {
-    outline: 2px solid #34d399;
+    outline: 2px solid var(--color-primary);
     outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: color-mix(in oklab, var(--color-primary) 35%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-pulse,
+  .animate-ping,
+  .animate-spin {
+    animation: none;
+  }
+}
+
+/* Subtle mown-pitch lines for the scoreboard hero */
+@utility pitch-lines {
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent 0,
+    transparent 47px,
+    color-mix(in oklab, var(--color-primary) 4%, transparent) 47px,
+    color-mix(in oklab, var(--color-primary) 4%, transparent) 48px
+  );
+}
+
+@utility scrollbar-slim {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+
+  &::-webkit-scrollbar {
+    height: 6px;
+    width: 6px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background-color: var(--color-border-strong);
+  }
+
+  &::-webkit-scrollbar-track {
+    background-color: transparent;
   }
 }

@@ -107,11 +107,11 @@ export function ChatPanel({ matchId, messages }: ChatPanelProps) {
   return (
     <section
       aria-label="Live fan chat"
-      className="flex flex-col rounded-xl border border-slate-800 bg-[#0d1713]"
+      className="flex flex-col overflow-hidden rounded-2xl border border-border bg-surface"
     >
-      <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
-        <h2 className="text-sm font-semibold text-white">Fan Chat</h2>
-        <span className="text-xs text-slate-400 tabular-nums">
+      <div className="flex items-center justify-between border-b border-border px-4 py-3 sm:px-5">
+        <h2 className="text-sm font-semibold text-foreground">Fan chat</h2>
+        <span className="text-xs text-muted tabular-nums">
           {String(messages.length)} messages
         </span>
       </div>
@@ -120,31 +120,31 @@ export function ChatPanel({ matchId, messages }: ChatPanelProps) {
         <div
           ref={listRef}
           onScroll={handleScroll}
-          className="h-80 space-y-2.5 overflow-y-auto p-4"
+          className="scrollbar-slim h-80 space-y-2.5 overflow-y-auto p-4 sm:h-96 sm:p-5"
           data-testid="chat-messages"
         >
           {messages.length === 0 ? (
-            <p className="py-12 text-center text-xs text-slate-500">
+            <p className="py-12 text-center text-xs text-subtle">
               No chat messages yet. Say hello to fellow fans!
             </p>
           ) : (
             messages.map((msg) => (
               <div
                 key={msg.id}
-                className="rounded-lg border border-slate-800/80 bg-slate-950/60 px-3 py-2"
+                className="rounded-xl border border-border/80 bg-background/60 px-3 py-2"
               >
                 <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-xs font-semibold text-emerald-300">
+                  <span className="text-xs font-semibold text-primary">
                     {msg.name}
                   </span>
                   <time
                     dateTime={msg.time}
-                    className="text-[11px] text-slate-500 tabular-nums"
+                    className="text-[11px] text-subtle tabular-nums"
                   >
                     {formatTime(msg.time)}
                   </time>
                 </div>
-                <p className="mt-1 break-words text-sm text-slate-100">
+                <p className="mt-1 break-words text-sm leading-relaxed text-foreground">
                   {msg.text}
                 </p>
               </div>
@@ -156,7 +156,7 @@ export function ChatPanel({ matchId, messages }: ChatPanelProps) {
           <button
             type="button"
             onClick={scrollToBottom}
-            className="absolute bottom-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-full bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 shadow-lg hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+            className="absolute bottom-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-on-primary shadow-lg transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
             <span>New messages</span>
@@ -164,29 +164,29 @@ export function ChatPanel({ matchId, messages }: ChatPanelProps) {
         )}
       </div>
 
-      <div className="border-t border-slate-800 p-3">
+      <div className="border-t border-border p-3 sm:p-4">
         {error && (
           <div
             role="alert"
-            className="mb-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
+            className="mb-2.5 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-xs font-medium text-danger"
           >
             {error}
           </div>
         )}
 
         {!isAuthenticated ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2.5 text-xs">
-            <span className="text-slate-300">Log in to join the fan chat.</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-background/60 px-3.5 py-3 text-xs">
+            <span className="text-muted">Log in to join the fan chat.</span>
             <div className="flex items-center gap-2">
               <Link
                 to="/login"
-                className="rounded-md bg-emerald-500 px-3 py-1 font-semibold text-slate-950 hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+                className="rounded-full bg-primary px-3.5 py-1.5 font-semibold text-on-primary transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 Log in
               </Link>
               <Link
                 to="/signup"
-                className="rounded-md border border-slate-700 bg-slate-900 px-3 py-1 font-medium text-slate-200 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="rounded-full border border-border-strong bg-surface-2 px-3.5 py-1.5 font-semibold text-foreground transition-colors hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 Sign up
               </Link>
@@ -212,12 +212,12 @@ export function ChatPanel({ matchId, messages }: ChatPanelProps) {
                   setText(e.target.value);
                 }}
                 placeholder="Share your reaction..."
-                className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="min-w-0 flex-1 rounded-full border border-border-strong bg-background px-4 py-2 text-sm text-foreground placeholder:text-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               />
               <button
                 type="submit"
                 disabled={isSending || text.trim().length === 0}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-emerald-400 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-on-primary transition-colors hover:bg-primary/90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <Send className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{isSending ? 'Sending' : 'Send'}</span>
@@ -226,7 +226,7 @@ export function ChatPanel({ matchId, messages }: ChatPanelProps) {
             <div className="flex justify-end">
               <span
                 className={`text-[11px] tabular-nums ${
-                  text.length >= MAX_LENGTH ? 'text-amber-300' : 'text-slate-500'
+                  text.length >= MAX_LENGTH ? 'text-warning' : 'text-subtle'
                 }`}
               >
                 {String(text.length)}/{String(MAX_LENGTH)}

@@ -91,27 +91,30 @@ export function PredictPanel({
   };
 
   const recentScored = myPredictions.slice(0, 6);
+  const isWindowOpen = Boolean(predictionWindow?.isOpen);
 
   return (
     <div className="space-y-4">
       <section
         aria-label="Over prediction"
-        className="rounded-xl border border-emerald-900/60 bg-[#0d1713] p-4"
+        className={`rounded-2xl border bg-surface p-4 sm:p-5 ${
+          isWindowOpen ? 'border-primary/30' : 'border-border'
+        }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-semibold text-white">
+            <h2 className="text-base font-semibold text-foreground">
               {predictionWindow && predictionWindow.isOpen
                 ? `Predict Innings ${String(predictionWindow.innings)} · Over ${String(predictionWindow.over)}`
-                : 'Predictions Locked'}
+                : 'Predictions locked'}
             </h2>
-            <p className="mt-0.5 text-xs text-slate-400">
+            <p className="mt-0.5 text-xs text-muted">
               10 pts for exact bucket · 3 pts for adjacent bucket
             </p>
           </div>
 
-          {(!predictionWindow || !predictionWindow.isOpen) && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-900 px-2.5 py-0.5 text-xs font-medium text-slate-300">
+          {!isWindowOpen && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-2 px-2.5 py-1 text-[11px] font-semibold text-muted">
               <Lock className="h-3 w-3" aria-hidden="true" />
               <span>Locked</span>
             </span>
@@ -121,30 +124,30 @@ export function PredictPanel({
         {error && (
           <div
             role="alert"
-            className="mt-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
+            className="mt-3 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-xs font-medium text-danger"
           >
             {error}
           </div>
         )}
 
         {!isAuthenticated ? (
-          <div className="mt-4 rounded-lg border border-slate-800 bg-slate-950/70 p-4 text-center">
-            <p className="text-sm font-medium text-slate-200">
+          <div className="mt-4 rounded-xl border border-border bg-background/60 p-4 text-center">
+            <p className="text-sm font-medium text-foreground">
               Log in to submit your over prediction
             </p>
-            <p className="mt-1 text-xs text-slate-400">
+            <p className="mt-1 text-xs text-muted">
               Guests can watch live scores and the leaderboard.
             </p>
             <div className="mt-3 flex justify-center gap-2">
               <Link
                 to="/login"
-                className="rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+                className="rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 Log in
               </Link>
               <Link
                 to="/signup"
-                className="rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="rounded-full border border-border-strong bg-surface-2 px-4 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 Sign up
               </Link>
@@ -170,22 +173,26 @@ export function PredictPanel({
                     void handlePick(bucket);
                   }}
                   aria-pressed={isSelected}
-                  className={`flex flex-col items-center justify-center rounded-xl border px-3 py-4 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  className={`flex flex-col items-center justify-center rounded-xl border px-2 py-4 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                     isSelected
-                      ? 'border-emerald-400 bg-emerald-500/20 text-white'
+                      ? 'border-primary bg-primary/15 text-foreground ring-1 ring-primary/40'
                       : isDisabled
-                        ? 'border-slate-800 bg-slate-950/60 text-slate-500'
-                        : 'border-slate-700 bg-slate-900/90 text-slate-100 hover:border-emerald-500/60 hover:bg-emerald-950/40'
+                        ? 'border-border bg-surface-2/50 text-subtle'
+                        : 'border-border-strong bg-surface-2 text-foreground hover:border-primary/60 hover:bg-primary/10'
                   }`}
                 >
-                  <span className="text-base font-bold tabular-nums sm:text-lg">
+                  <span className="font-display text-2xl font-bold leading-none tabular-nums">
                     {meta.title}
                   </span>
-                  <span className="mt-1 text-[11px] text-slate-400">
+                  <span
+                    className={`mt-1.5 text-[11px] font-medium ${
+                      isSelected ? 'text-primary' : 'text-muted'
+                    }`}
+                  >
                     {isSelected
                       ? 'Your pick'
                       : submittingBucket === bucket
-                        ? 'Saving...'
+                        ? 'Saving…'
                         : meta.hint}
                   </span>
                 </button>
@@ -195,9 +202,10 @@ export function PredictPanel({
         )}
 
         {isAuthenticated && activePick && (
-          <p className="mt-3 text-xs font-medium text-emerald-300">
-            Locked in <span className="font-bold">{activePick.bucket}</span> runs
-            for Innings {String(activePick.innings)}, Over{' '}
+          <p className="mt-3 text-xs font-medium text-primary">
+            Locked in{' '}
+            <span className="font-bold">{activePick.bucket}</span> runs for
+            Innings {String(activePick.innings)}, Over{' '}
             {String(activePick.over)}.
           </p>
         )}
@@ -206,13 +214,13 @@ export function PredictPanel({
       {isAuthenticated && (
         <section
           aria-label="Your recent predictions"
-          className="rounded-xl border border-slate-800 bg-[#0d1713] p-4"
+          className="rounded-2xl border border-border bg-surface p-4 sm:p-5"
         >
-          <h3 className="text-sm font-semibold text-white">Your Picks</h3>
+          <h3 className="text-sm font-semibold text-foreground">Your picks</h3>
           {isLoadingMine && recentScored.length === 0 ? (
-            <p className="mt-2 text-xs text-slate-400">Loading your picks...</p>
+            <p className="mt-2 text-xs text-muted">Loading your picks…</p>
           ) : recentScored.length === 0 ? (
-            <p className="mt-2 text-xs text-slate-500">
+            <p className="mt-2 text-xs text-subtle">
               No predictions submitted yet.
             </p>
           ) : (
@@ -220,29 +228,29 @@ export function PredictPanel({
               {recentScored.map((pred) => (
                 <li
                   key={pred.id}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-slate-800/80 bg-slate-950/50 px-3 py-2 text-xs"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-border/80 bg-background/50 px-3 py-2 text-xs"
                 >
                   <div>
-                    <span className="font-medium text-slate-200">
+                    <span className="font-medium text-foreground">
                       Inn {String(pred.innings)} · Over {String(pred.over)}
                     </span>
-                    <span className="ml-2 rounded bg-slate-800 px-1.5 py-0.5 font-semibold text-emerald-300">
+                    <span className="ml-2 rounded-md bg-surface-3 px-1.5 py-0.5 font-semibold text-primary">
                       {pred.bucket}
                     </span>
                   </div>
                   <div className="text-right tabular-nums">
                     {pred.status === 'pending' ? (
-                      <span className="text-slate-400">Pending</span>
+                      <span className="text-muted">Pending</span>
                     ) : pred.status === 'void' ? (
-                      <span className="text-slate-500">Void (0 pts)</span>
+                      <span className="text-subtle">Void (0 pts)</span>
                     ) : (
                       <span
                         className={
                           pred.pointsAwarded === 10
-                            ? 'font-semibold text-emerald-400'
+                            ? 'font-semibold text-primary'
                             : pred.pointsAwarded === 3
-                              ? 'font-semibold text-amber-300'
-                              : 'text-slate-400'
+                              ? 'font-semibold text-warning'
+                              : 'text-muted'
                         }
                       >
                         {String(pred.actualRuns ?? 0)} runs · +
@@ -259,29 +267,40 @@ export function PredictPanel({
 
       <section
         aria-label="Live leaderboard"
-        className="rounded-xl border border-slate-800 bg-[#0d1713] p-4"
+        className="rounded-2xl border border-border bg-surface p-4 sm:p-5"
       >
         <div className="flex items-center gap-2">
-          <Trophy className="h-4 w-4 text-amber-400" aria-hidden="true" />
-          <h3 className="text-sm font-semibold text-white">Live Leaderboard</h3>
+          <Trophy className="h-4 w-4 text-warning" aria-hidden="true" />
+          <h3 className="text-sm font-semibold text-foreground">
+            Live leaderboard
+          </h3>
         </div>
 
         {leaderboard.length === 0 ? (
-          <p className="mt-3 text-xs text-slate-500">
-            No scored predictions yet. Predict the next over to get on the board!
+          <p className="mt-3 text-xs text-subtle">
+            No scored predictions yet. Predict the next over to get on the
+            board!
           </p>
         ) : (
-          <div className="mt-3 overflow-x-auto">
+          <div className="scrollbar-slim mt-3 overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-800 text-slate-400">
-                  <th className="py-2 pr-3 font-medium">Rank</th>
-                  <th className="py-2 pr-3 font-medium">Fan</th>
-                  <th className="py-2 pr-3 text-right font-medium">Exact</th>
-                  <th className="py-2 text-right font-medium">Points</th>
+                <tr className="border-b border-border text-subtle">
+                  <th className="py-2 pr-3 font-semibold uppercase tracking-wider">
+                    Rank
+                  </th>
+                  <th className="py-2 pr-3 font-semibold uppercase tracking-wider">
+                    Fan
+                  </th>
+                  <th className="py-2 pr-3 text-right font-semibold uppercase tracking-wider">
+                    Exact
+                  </th>
+                  <th className="py-2 text-right font-semibold uppercase tracking-wider">
+                    Points
+                  </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/70">
+              <tbody className="divide-y divide-border/70">
                 {leaderboard.map((entry) => {
                   const isMe = user?.id === entry.userId;
                   return (
@@ -289,8 +308,8 @@ export function PredictPanel({
                       key={entry.userId}
                       className={
                         isMe
-                          ? 'bg-emerald-500/15 font-semibold text-emerald-200'
-                          : 'text-slate-200'
+                          ? 'bg-primary/10 font-semibold text-primary'
+                          : 'text-foreground'
                       }
                     >
                       <td className="py-2 pr-3 tabular-nums">
