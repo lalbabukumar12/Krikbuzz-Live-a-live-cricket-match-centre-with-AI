@@ -58,7 +58,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['**/*.config.{js,mjs,ts}'],
+    files: ['**/*.config.{js,mjs,ts}', 'neon.ts'],
     ...tseslint.configs.disableTypeChecked,
   },
 );
